@@ -18,7 +18,9 @@ enum class CatCoatTheme : int {
     ClassicBlack = 0,
     Siamese = 1,
     Shorthair = 2,
-    OrangeWhite = 3
+    OrangeWhite = 3,
+    ShibaRed = 4,     // ShibaDog's own coats; the four cats above stay compiled in but are no longer offered.
+    ShibaBlack = 5
 };
 
 enum class KeyboardTheme : int {
@@ -48,7 +50,6 @@ struct CatSettings {
     bool obsHideDesktop = false;
     bool autoHideFullscreen = false;
     bool autoHeadphonesOnMusic = true;
-    bool suppressAutoUpdatePrompt = false;
     int tabletMode = 0; // 0 = auto-detect tablet/stylus, 1 = always tablet, 2 = always mouse
     bool flipHorizontal = false;
     float rotationDeg = 0.0f; // -180..180 degrees
@@ -64,11 +65,11 @@ struct CatSettings {
     // integrated or 国产 GPUs, VMs) and made the whole desktop lag. Default is adaptive 30/20/10fps.
     bool highFrameRate = false;
     float scale = 1.0f;
-    CatCoatTheme coatTheme = CatCoatTheme::ClassicBlack;
+    CatCoatTheme coatTheme = CatCoatTheme::ShibaRed;
     KeyboardTheme keyboardTheme = KeyboardTheme::ClassicMilk;
-    EyeColorTheme eyeTheme = EyeColorTheme::NeonChartreuse;
+    EyeColorTheme eyeTheme = EyeColorTheme::WarmAmber;
     bool overrideSkinIris = false;
-    // Content id of the imported .kurocat skin in use; empty = the built-in coatTheme.
+    // Content id of the imported .shibadog (or legacy .kurocat) skin in use; empty = the built-in coatTheme.
     std::string customSkin;
     // Content id of the imported .kurokb / keyboard.json skin in use; empty = the built-in keyboardTheme.
     std::string customKeyboard;
@@ -79,10 +80,10 @@ struct CatSettings {
     static std::string configPath() {
         const char* xdg = std::getenv("XDG_CONFIG_HOME");
         std::string dir;
-        if (xdg && xdg[0]) dir = std::string(xdg) + "/kurocat";
+        if (xdg && xdg[0]) dir = std::string(xdg) + "/shibadog";
         else {
             const char* home = std::getenv("HOME");
-            dir = std::string(home ? home : "/tmp") + "/.config/kurocat";
+            dir = std::string(home ? home : "/tmp") + "/.config/shibadog";
         }
         return dir;
     }
@@ -108,7 +109,6 @@ struct CatSettings {
                 else if (k == "obsHideDesktop") obsHideDesktop = (std::stoi(v) != 0);
                 else if (k == "autoHideFullscreen") autoHideFullscreen = (std::stoi(v) != 0);
                 else if (k == "autoHeadphonesOnMusic") autoHeadphonesOnMusic = (std::stoi(v) != 0);
-                else if (k == "suppressAutoUpdatePrompt") suppressAutoUpdatePrompt = (std::stoi(v) != 0);
                 else if (k == "tabletMode") tabletMode = std::clamp(std::stoi(v), 0, 2);
                 else if (k == "flipHorizontal") flipHorizontal = (std::stoi(v) != 0);
                 else if (k == "rotationDeg") rotationDeg = std::clamp(std::stof(v), -180.0f, 180.0f);
@@ -121,7 +121,7 @@ struct CatSettings {
                 else if (k == "alwaysOnTop") alwaysOnTop = (std::stoi(v) != 0);
                 else if (k == "highFrameRate") highFrameRate = (std::stoi(v) != 0);
                 else if (k == "scale") scale = std::clamp(std::stof(v), 0.45f, 2.50f);
-                else if (k == "coatTheme") coatTheme = (CatCoatTheme)std::clamp(std::stoi(v), 0, 3);
+                else if (k == "coatTheme") coatTheme = (CatCoatTheme)std::clamp(std::stoi(v), 0, 5);
                 else if (k == "keyboardTheme") keyboardTheme = (KeyboardTheme)std::clamp(std::stoi(v), 0, 2);
                 else if (k == "eyeTheme") eyeTheme = (EyeColorTheme)std::clamp(std::stoi(v), 0, 5);
                 else if (k == "overrideSkinIris") overrideSkinIris = (std::stoi(v) != 0);
@@ -156,7 +156,6 @@ struct CatSettings {
           << "obsHideDesktop=" << (obsHideDesktop ? 1 : 0) << "\n"
           << "autoHideFullscreen=" << (autoHideFullscreen ? 1 : 0) << "\n"
           << "autoHeadphonesOnMusic=" << (autoHeadphonesOnMusic ? 1 : 0) << "\n"
-          << "suppressAutoUpdatePrompt=" << (suppressAutoUpdatePrompt ? 1 : 0) << "\n"
           << "tabletMode=" << tabletMode << "\n"
           << "flipHorizontal=" << (flipHorizontal ? 1 : 0) << "\n"
           << "rotationDeg=" << rotationDeg << "\n"

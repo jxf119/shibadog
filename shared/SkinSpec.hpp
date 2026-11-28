@@ -1,4 +1,5 @@
-// KuroCat skin model + strict `.kurocat` (formatVersion 1) parser, shared by Windows and Linux.
+// ShibaDog skin model + strict parser, shared by Windows and Linux. `.shibadog` is the same JSON as KuroCat's
+// `.kurocat` (formatVersion 1 / 2), so existing skins keep working.
 // The format is documented in docs/skin-format.md; Sources/SkinSpec.swift mirrors this file for macOS.
 // Header-only, C++17, no third-party dependencies, locale-independent number parsing.
 #pragma once
@@ -29,7 +30,8 @@ enum class SkinSpace : int { Head = 0, Skull, Body, Tail, LeftEar, RightEar, Lef
 enum class SkinBuild : int { Standard = 0, Sleek };
 enum class SkinHeadSurface : int { Dome = 0, Plane };
 enum class SkinAnchorPoint : int { HeadTop = 0, Face, Neck, TailTip };
-enum class SkinRenderStyle : int { Standard = 0, Douni, Dazed, Beagle };
+// Shiba = ShibaDog's own face and curled tail drawn on the standard body rig (Linux port first).
+enum class SkinRenderStyle : int { Standard = 0, Douni, Dazed, Beagle, Shiba };
 enum class SkinTypingStyle : int { Standard = 0, Douni };
 
 struct SkinPoint { float x = 0, y = 0; };
@@ -467,14 +469,14 @@ inline bool SkinSpec::parse(const std::string& bytes, SkinSpec& out, std::string
     if (root.type != Value::JObject) { error = "皮肤文件最外层必须是 JSON 对象 { … }"; return false; }
 
     const Value* ver = root.get("formatVersion");
-    if (!ver) { error = "缺少 formatVersion，这不是 KuroCat 皮肤文件"; return false; }
+    if (!ver) { error = "缺少 formatVersion，这不是 ShibaDog 皮肤文件"; return false; }
     if (ver->type != Value::JNumber || ver->n != std::floor(ver->n)) { error = "formatVersion 必须是整数"; return false; }
-    if (ver->n > FormatVersion) { error = "这个皮肤使用了更新的格式（formatVersion " + std::to_string((long long)ver->n) + "），请先升级 KuroCat"; return false; }
+    if (ver->n > FormatVersion) { error = "这个皮肤使用了更新的格式（formatVersion " + std::to_string((long long)ver->n) + "），请先升级 ShibaDog"; return false; }
     if (ver->n < 1) { error = "formatVersion 无效"; return false; }
     if (const Value* minApp = root.get("minAppVersion")) {
         if (minApp->type != Value::JString || !isVersionString(minApp->s)) { error = "minAppVersion 必须是形如 \"1.5.3\" 的版本号"; return false; }
         if (!appVersion.empty() && compareVersions(minApp->s, appVersion) > 0) {
-            error = "这个皮肤需要 KuroCat " + minApp->s + " 或更新版本（当前 " + appVersion + "），请先升级 KuroCat";
+            error = "这个皮肤需要 KuroCat " + minApp->s + " 或更新版本（当前 " + appVersion + "），请先升级 ShibaDog";
             return false;
         }
     }
@@ -577,6 +579,7 @@ inline bool SkinSpec::parse(const std::string& bytes, SkinSpec& out, std::string
         if (rs->s == "douni") s.renderStyle = SkinRenderStyle::Douni;
         else if (rs->s == "dazed") s.renderStyle = SkinRenderStyle::Dazed;
         else if (rs->s == "beagle") s.renderStyle = SkinRenderStyle::Beagle;
+        else if (rs->s == "shiba") s.renderStyle = SkinRenderStyle::Shiba;
     }
     if (const Value* ts = root.get("typingStyle"); ts && ts->type == Value::JString) {
         if (ts->s == "douni") s.typingStyle = SkinTypingStyle::Douni;

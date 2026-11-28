@@ -132,6 +132,21 @@ int main(int argc, char** argv) {
         }
         std::fclose(hit);
     }
+#ifdef KUROCAT_SKINSPEC
+    // ShibaDog's own built-in coats (index 4 / 5). Only this build knows them; the pre-SkinSpec baseline
+    // used by scripts/check-skins-linux.sh does not, which is why they are not in the loop above.
+    static const char* const shibaNames[] = {"shibaRed", "shibaBlack"};
+    for (int coat = 4; coat < 6; ++coat) {
+        for (const Pose& pose : poses()) {
+            CatPhysics p; applyPose(p, pose.state, pose.variant);
+            CatSettings settings; settings.showKeyLegends = false;
+            settings.coatTheme = (CatCoatTheme)coat; settings.eyeTheme = EyeColorTheme::WarmAmber;
+            const SkinSpec& skin = builtInSkin((CatCoatTheme)coat);
+            renderTo(out + "/builtin-" + shibaNames[coat - 4] + "-" + pose.name + ".png", [&](cairo_t* cr) { CatRenderer::draw(cr, p, settings, skin); });
+            ++frames;
+        }
+    }
+#endif
     std::printf("rendered %d built-in frames\n", frames);
     return 0;
 }

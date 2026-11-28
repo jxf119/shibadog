@@ -78,7 +78,7 @@ struct KeyboardSkinSpec {
 
         if (const Value* ver = root.get("formatVersion")) {
             if (ver->type != Value::JNumber || ver->n != std::floor(ver->n)) { error = "formatVersion 必须是整数"; return false; }
-            if (ver->n > FormatVersion) { error = "这个键盘皮肤使用了更新的格式，请先升级 KuroCat"; return false; }
+            if (ver->n > FormatVersion) { error = "这个键盘皮肤使用了更新的格式，请先升级 ShibaDog"; return false; }
             if (ver->n < 1) { error = "formatVersion 无效"; return false; }
         }
 

@@ -132,7 +132,14 @@ int main() {
         rejects(withMarks(1025), "1024");
     }
 
+    {   // ShibaDog's own render style
+        SkinSpec shiba = accepts(R"({"formatVersion":1,"name":"赤柴","palette":{"body":"#E0954A","belly":"#FBF4E6"},"renderStyle":"shiba"})");
+        CHECK(shiba.renderStyle == SkinRenderStyle::Shiba, "renderStyle: \"shiba\"");
+        SkinSpec other = accepts(R"({"formatVersion":1,"name":"x","palette":{"body":"#000000"},"renderStyle":"shiba-inu"})");
+        CHECK(other.renderStyle == SkinRenderStyle::Standard, "unknown renderStyle still falls back to the standard cat");
+    }
+
     if (failures) { std::printf("%d check(s) failed\n", failures); return 1; }
-    std::printf("PASS: .kurocat parser — templates/sample load, 28 malformed inputs rejected in Chinese, clamping/defaults/escapes/stickers OK\n");
+    std::printf("PASS: .shibadog / .kurocat parser — templates/sample load, 28 malformed inputs rejected in Chinese, clamping/defaults/escapes/stickers OK\n");
     return 0;
 }
