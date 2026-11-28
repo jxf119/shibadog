@@ -1,6 +1,6 @@
 # ShibaDog 🐕
 
-一只会陪你打字的柴犬：免费、开源、原生的跨平台桌面柴犬桌宠。
+一只会陪你打字的柴犬：免费、开源、原生的桌面柴犬桌宠，Linux 先行（Windows / macOS 移植中）。
 ShibaDog 是 [KuroCat](https://github.com/chanke17/KuroCat)（MIT）的柴犬版，沿用它的输入捕获、窗口和动画骨架，换成柴犬的脸、卷尾和两款皮肤。
 
 ## 它会做什么
@@ -17,10 +17,10 @@ ShibaDog 是 [KuroCat](https://github.com/chanke17/KuroCat)（MIT）的柴犬版
 | 平台 | 状态 |
 |---|---|
 | Linux / 统信 UOS / 银河麒麟 | 已落地，当前维护的端口 |
-| Windows | 代码仍是 KuroCat 原版，柴犬造型和改名尚未移植 |
-| macOS | 同上 |
+| Windows | 移植中，代码暂不在本仓库 |
+| macOS | 移植中，代码暂不在本仓库 |
 
-在 Windows 和 macOS 移植完成之前，不会发布这两个平台的安装包。
+在 Windows 和 macOS 移植完成之前，不会发布这两个平台的安装包。这两端的代码（KuroCat 原版）和上游完整历史保存在参考分支 [`kurocat-v1.5.4`](https://github.com/jxf119/shibadog/tree/kurocat-v1.5.4)（对应上游 `102a086`），移植时从那里取回。
 
 ## 下载
 

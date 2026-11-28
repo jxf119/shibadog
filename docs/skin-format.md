@@ -15,12 +15,10 @@ KuroCat 的猫是**实时绘制的矢量**（头会转、爪子会去够键盘�
   - **未知字段一律忽略**（方便以后加字段，旧版本照样能读）；
   - **类型错误、颜色写错、缺必填项、JSON 语法错误 → 整个文件拒绝导入**，并给出中文原因；
   - `formatVersion` 大于本版本支持的值 → 拒绝，提示“请先升级 KuroCat”；`minAppVersion` 比正在运行的 KuroCat 新 → 同样拒绝并提示升级（1.5.3 起，见 §1.1）。
-- 参考实现：`shared/SkinSpec.hpp`（C++，Windows/Linux）、`Sources/CatPhysics.swift` 末尾的 `SkinSpec`（macOS）、
-  `KuroCat-Workshop/spec.js`（网页；`homepage/pet/spec.js` 是它的原样拷贝，用 `scripts/sync-web-spec.sh` 同步）。
+- 参考实现：`shared/SkinSpec.hpp`（C++，Windows / Linux 共用；本仓库当前只有 Linux 端在用）。macOS / Windows 端和网页工坊的实现属于上游 KuroCat，不在本仓库。
 - 部位坐标怎么映射到画布（转头角度、球面尺寸、身体压扁）只写在 `shared/rig.json` 一处，各端由 `scripts/gen-rig.py`
-  生成常数；`bash scripts/check-rig.sh` 检查各端映射与规则是否一致（CI 的 macOS 任务会跑）。
-- 模板：`skins/black.kurocat`、`skins/siamese.kurocat`、`skins/shorthair.kurocat`、`skins/orangeWhite.kurocat`
-  （四款内置毛色，由 `scripts/generate-coat-patterns.py` 生成）；示例：`skins/samples/curve-regions-demo.kurocat`。
+  生成 `shared/Rig.hpp` 里的常数；`bash scripts/check-rig.sh` 检查生成块是否最新、`tests/rig/golden.tsv` 与 `rig.json` 是否一致、C++ 映射是否与参考实现相符（Linux 端本地必测项）。
+- 模板与示例：四款猫皮肤模板和示例皮肤 `curve-regions-demo.kurocat` 保存在 `tests/skin-format/fixtures/`，作为解析测试（`tests/skin-format/parse_test.cpp`）的夹具。
 
 ## 1. 顶层字段
 
@@ -236,7 +234,7 @@ KuroCat 的猫是**实时绘制的矢量**（头会转、爪子会去够键盘�
 | `hindLegWidth` | 0.60 – 1.60 | 1 | 后腿粗细 |
 | `hindLegReach` | 0.65 – 1.50 | 1 | 后腿伸多远 |
 
-（皮肤工坊的滑块范围可能更窄；读文件时一律按上表夹取，三端和网页一致，`tests/rig/rules_test.mjs` 会检查。）
+（皮肤工坊的滑块范围可能更窄；读文件时一律按上表夹取，与 KuroCat 三端和网页一致。）
 
 ## 7. `decorations` —— 贴纸
 
@@ -258,26 +256,23 @@ KuroCat 的猫是**实时绘制的矢量**（头会转、爪子会去够键盘�
 - 菜单「猫咪皮肤 🐱 → 导入皮肤…」打开 **「换装间」** 窗口（三端同一套设计：奶油底色、左上角实时预览正在穿的皮肤、
   虚线拖放区、橘色「选择文件…」按钮；点拖放区也能选文件）。也可以直接把 `.kurocat` 拖到桌面上的小猫身上。
 
-  ![换装间](screenshots/dressing-room-linux.png) ![导入失败时的提示](screenshots/dressing-room-linux-error.png)
 - 导入时先完整校验；通过后复制到用户数据目录，文件名为内容哈希（FNV-1a 64 位，16 个十六进制字符）：
   - macOS：`~/Library/Application Support/KuroCat/skins/`
   - Windows：`%APPDATA%\KuroCat\skins\`
-  - Linux：`$XDG_DATA_HOME/kurocat/skins/`（缺省 `~/.local/share/kurocat/skins/`）
+  - Linux（ShibaDog）：`$XDG_DATA_HOME/shibadog/skins/`（缺省 `~/.local/share/shibadog/skins/`）；macOS / Windows 的目录随两端代码在参考分支 `kurocat-v1.5.4`
 - 导入的皮肤列在「猫咪皮肤」子菜单里，可在「删除皮肤」里删除；选择会被记住（配置项 `customSkin`），文件丢失时自动回到内置毛色。
 - 校验失败时给出中文原因，例如：`palette.nose 颜色格式应为 #RRGGBB 或 #RRGGBBAA，现在是 "pink"`——
   换装间开着时显示在窗口里的红色状态行，直接拖到小猫身上时弹出对话框；成功时显示绿色的「✓ 已换上「…」」。
 
 ## 9. 内置毛色与模板
 
-四款内置毛色在三端代码里都写成了 `SkinSpec`（`builtInSkin()` / `SkinSpec.builtIn(_:)`），颜色沿用各端渲染器原来的精确数值，
+四款内置毛色在三端代码里都写成了 `SkinSpec`（`builtInSkin()` / `SkinSpec.builtIn(_:)`；macOS 实现在参考分支 `kurocat-v1.5.4`），颜色沿用各端渲染器原来的精确数值，
 所以重构前后像素完全一致（Linux 上 4 款 × 19 个姿势逐字节对比通过，见 `tests/linux-render/render_poses.cpp`）。
-`skins/*.kurocat` 是它们的可导入模板，由 `scripts/generate-coat-patterns.py` 和花纹原稿一起生成；颜色取整到 `#RRGGBB(AA)`，
+这四款毛色的可导入模板在 `tests/skin-format/fixtures/`（由上游的 `scripts/generate-coat-patterns.py` 生成，脚本保存在参考分支 `kurocat-v1.5.4`）；颜色取整到 `#RRGGBB(AA)`，
 导入后与内置版在预乘色彩空间里每通道相差不超过 3/255。皮肤工坊可以直接以这些模板为起点。
 
 ## 10. 完整示例
 
-见 `skins/samples/curve-regions-demo.kurocat`：橘色背 / 白胸口由**同一条** U 形分界曲线切开（两个分区共用这条曲线的锚点），
+见 `tests/skin-format/fixtures/curve-regions-demo.kurocat`：橘色背 / 白胸口由**同一条** U 形分界曲线切开（两个分区共用这条曲线的锚点），
 白色口鼻（head 分区，会随转头移动）、深色尾尖（tail 分区）、深色耳尖（leftEar/rightEar 分区）、内耳粉、肉垫、额头三道花纹，
-以及 `bodyWidth 1.25` 的胖胖体型。下图是 Linux 版在 Xvfb 下的真实截图（待机 / 打字 / 转头）：
-
-![待机](screenshots/curve-regions-demo-idle.png) ![打字](screenshots/curve-regions-demo-typing.png) ![转头](screenshots/curve-regions-demo-head-turned.png)
+以及 `bodyWidth 1.25` 的胖胖体型。

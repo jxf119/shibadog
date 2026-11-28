@@ -1,16 +1,16 @@
-# KuroCat 产品更新进度、Bug 追踪与开发铁律文档
+# ShibaDog 产品更新进度、Bug 追踪与开发铁律文档
 
 > **所有 AI Agent 与开发者在修改代码、回退提交或发版前，必须先完整阅读本文档！**  
 > 每次完成功能改动、Bug 修复或版本发布后，必须同步更新本文档对应条目。
 
-最后更新：2026-11-27（当前最新线上版本：`v1.5.4`）
-ShibaDog fork：2026-11-28，当前版本 `v0.1.0`（未发布），见第〇节。
+最后更新：2026-11-28（KuroCat 当前最新线上版本：`v1.5.4`）
+ShibaDog：2026-11-28 起为独立仓库（基于 KuroCat `v1.5.4`），当前版本 `v0.1.0`（未发布），见第〇节。
 
 ---
 
-## 〇、ShibaDog fork 说明（2026-11-28）
+## 〇、ShibaDog 说明（独立仓库，2026-11-28）
 
-本仓库自 KuroCat `v1.5.4` 之后的 `102a086` fork 而来，产品名 ShibaDog，当前版本 `v0.1.0`（未发布）。
+本仓库是独立仓库（不再是 GitHub fork）：`main` 的第一个提交是 KuroCat `v1.5.4` 之后 `102a086` 的原样导入，之后是 ShibaDog 自己的提交；上游完整历史和尚未移植的 Windows / macOS 代码保存在参考分支 `kurocat-v1.5.4`。产品名 ShibaDog，当前版本 `v0.1.0`（未发布）。
 
 **本次落地（仅 Linux 端）**
 
@@ -19,18 +19,26 @@ ShibaDog fork：2026-11-28，当前版本 `v0.1.0`（未发布），见第〇节
 - 皮肤文件扩展名改为 `.shibadog`（内容同 `.kurocat`，旧文件仍可导入）；导入目录 `~/.local/share/shibadog/skins`，配置目录 `~/.config/shibadog`。
 - 移除应用内更新器（上游会请求 kurocat-download 的 `version.json` 并下载替换程序），「获取更新」改为打开 GitHub Releases；移除皮肤工坊入口与官方主页链接。
 - 回归测试：`scripts/check-shiba-linux.sh`（76 帧金样哈希）。上游的 80 个猫渲染文件与干净 HEAD 逐字节一致（2026-11-28 实测，Ubuntu 26.04 宿主机 + Debian 10 容器）。
+- 独立仓库（2026-11-28）：历史重建为「一次导入提交 + ShibaDog 提交」；`main` 移出 KuroCat 官网 / 工坊 / 演示图 / MCP 与未移植的 Windows / macOS 代码；CI 只构建 Linux amd64 / arm64；`linux/`、`shared/` 清理前后逐字节一致。
 
 **待办**
 
 | 优先级 | 事项 | 说明 |
 |---|---|---|
-| **P0** | 柴犬造型移植到 `windows/src/` 与 `Sources/` | 两端仍是 KuroCat 原样代码；完成前不发布 Windows / macOS 安装包 |
+| **P0** | 柴犬造型移植到 Windows / macOS | 两端代码暂不在本仓库（KuroCat 原样，见参考分支 `kurocat-v1.5.4`），移植时先取回；完成前不发布 Windows / macOS 安装包 |
 | **P0** | Windows / macOS 端改名与停用更新器 | 版本号 5 处同步规则（铁律 4）仍然适用 |
 | **P1** | 伸懒腰、舔爪 两个行为 | 上游没有；需在物理层加状态并在三端渲染 |
 | **P1** | 柴犬造型下 `updateTailHover` 仍按猫尾巴曲线判定悬停 | 悬停位置与可见的卷尾不一致 |
 | **P1** | 柴犬脸没有 💢 生气符号和眩晕螺旋眼 | 猫脸有，柴犬脸暂无 |
-| **P2** | 仓库内 KuroCat 网站与工坊文件（`homepage/`、`mcp/`、`assets/`、`skins/*.kurocat` 模板等） | 与 ShibaDog 无关，待决定删除或归档 |
+| **P2** | ✅ 已完成（2026-11-28）：仓库内 KuroCat 网站与工坊文件 | `homepage/`、`mcp/`、`assets/`、`docs/screenshots/` 等已删除；四款猫皮肤模板和示例皮肤移到 `tests/skin-format/fixtures/` 作测试夹具；删掉的文件都可在参考分支 `kurocat-v1.5.4` 找回 |
 | **P2** | 应用内更新 | 现在跳转 GitHub Releases；国内直链与自动更新待官网落地页上线后再做 |
+
+### 规则 A 研究记录（2026-11-28）
+
+- **候选**：KuroCat（MIT，三端原生，`.kurocat` JSON 皮肤格式）、从零写共享 C++ 核心、只给 KuroCat 提皮肤 PR。
+- **取舍**：KuroCat 的猫骨架 + 皮肤格式调不出狗（旁证：它给比格犬单开了 `renderStyle` 与独立图集）；但输入、窗口、托盘、打包都已成熟。选 fork，柴犬走「标准骨架 + 渲染分支」，比独立图集少一套资源且能用离屏渲染做金样测试。
+- **借鉴了什么**：输入捕获层、透明穿透窗口、`.kurocat` 数据模型（改名为 `.shibadog`）、`release.json` 的发布数据结构（文件随 `scripts/homepage/` 移出 `main`，见参考分支 `kurocat-v1.5.4`；用于官网落地页）。
+- **本地化调整**：柴犬脸与卷尾是新增代码；移除指向 KuroCat 服务器的更新检查。
 
 ---
 
@@ -59,11 +67,11 @@ ShibaDog fork：2026-11-28，当前版本 `v0.1.0`（未发布），见第〇节
 
 4. **【红线 · 跨端一致性】四端坐标源与发版顺序**
    - `shared/rig.json` 是头部与身体坐标换算参数的唯一来源；改参数必须先改 `shared/rig.json` → 跑 `python3 scripts/gen-rig.py` → 跑 `bash scripts/check-rig.sh`。
-   - 任何核心修复与交互改动必须同步覆盖 **macOS (`Sources/`)、Windows (`windows/src/`)、Linux (`linux/src/`)** 三端；修改版本号必须同步更新 5 处：`Resources/Info.plist`、`windows/resource.rc`、`windows/app.manifest`、`windows/src/main.cpp`、`linux/src/main.cpp`。
+   - 任何核心修复与交互改动必须同步覆盖 **macOS (`Sources/`)、Windows (`windows/src/`)、Linux (`linux/src/`)** 三端；修改版本号必须同步更新 5 处：`Resources/Info.plist`、`windows/resource.rc`、`windows/app.manifest`、`windows/src/main.cpp`、`linux/src/main.cpp`。（ShibaDog：前 4 处的文件和 `Sources/`、`windows/src/` 目前不在 `main` 上，随两端代码保存在参考分支 `kurocat-v1.5.4`；移植回来后本条完整恢复生效）
    - 若皮肤格式或上限升级（如 `formatVersion 2`、`minAppVersion`），必须**先发布桌宠新版本，再上线皮肤工坊**。
 
 5. **【红线 · 提交前校验】**
-   - macOS 本地/CI 提交前必须通过：`bash scripts/check-rig.sh`、`bash scripts/check-skins.sh`、`bash scripts/check-eye-closure.sh`、`tests/skin-format/parse_test.cpp`、`./build.sh`。
+   - macOS 本地/CI 提交前必须通过：`bash scripts/check-rig.sh`、`bash scripts/check-skins.sh`、`bash scripts/check-eye-closure.sh`、`tests/skin-format/parse_test.cpp`、`./build.sh`。（ShibaDog：`check-skins.sh`、`check-eye-closure.sh`、`./build.sh` 和工坊校验随 macOS / 官网代码移出 `main`；当前必测清单见 `AGENTS.md` 规则 4）
    - 皮肤工坊提交前必须通过：`node scripts/validate-community.mjs`。
 
 ---
@@ -72,10 +80,10 @@ ShibaDog fork：2026-11-28，当前版本 `v0.1.0`（未发布），见第〇节
 
 | 优先级 | 状态 | 问题描述与明确要求 | 涉及端 | 备注 |
 |---|---|---|---|---|
-| **P0** | 🔴 **待立即修复** | **被拎起的手臂与坐下的手臂状态/颜色不一致（回归）**：用户多次明确要求“被拎起来的手臂和坐着的手臂应该是同一个状态同一个样子”。`v1.5.4` 回退拖拽姿态时误将 `drawDragLimb` 的坐姿前臂统一逻辑（透明肩部渐隐 `0.04→0.32` + `legs` + `leftArm`/`rightArm` 斑纹 + `paws` 爪套）一并回退，导致三色柯基等自定义皮肤拎起后前臂与坐姿不一致。 | macOS / Windows / Linux | 需在保留当前经典正面拎起姿态、点击对齐后颈、拖拽保留耳机、喷枪缓存的前提下，单独恢复三端前臂与坐姿统一并截图验证（黑猫 + 三色柯基坐姿 vs 拎起对比）。 |
-| **P1** | 🟡 跟进中 | **社区旧版头壳（`skull`）皮肤原文件迁移**：社区皮肤 `Dora`、`手绘侏儒兔` 仍使用 `skull` 部位（工坊打开会弹一键迁移提示，原文件暂未改，待与作者沟通）。 | KuroCat-Workshop | 见 `KuroCat-皮肤工坊修复交接.md` |
-| **P1** | 🟡 长期规划 | **网页专属造型同步到桌宠端**：社区皮肤「大喵」「奶咪」使用的造型目前仅网页工坊支持，导入桌宠会退化为普通小猫（工坊已加 ⚠ 提示）。 | 三端渲染器 | 后续版本按需补齐 |
-| **P2** | 🟢 已建机制 | **官网桌宠与工坊 `renderer.js` / `spec.js` 保持单源同步**：通过 `scripts/sync-web-renderer.sh` 与 `scripts/sync-web-spec.sh` 由 `check-rig.sh` 自动卡点。 | 官网 / 工坊 | CI 已强制校验 |
+| **P0** | 🔴 **待立即修复** | **被拎起的手臂与坐下的手臂状态/颜色不一致（回归）**：用户多次明确要求“被拎起来的手臂和坐着的手臂应该是同一个状态同一个样子”。`v1.5.4` 回退拖拽姿态时误将 `drawDragLimb` 的坐姿前臂统一逻辑（透明肩部渐隐 `0.04→0.32` + `legs` + `leftArm`/`rightArm` 斑纹 + `paws` 爪套）一并回退，导致三色柯基等自定义皮肤拎起后前臂与坐姿不一致。 | macOS / Windows / Linux | 需在保留当前经典正面拎起姿态、点击对齐后颈、拖拽保留耳机、喷枪缓存的前提下，单独恢复三端前臂与坐姿统一并截图验证（黑猫 + 三色柯基坐姿 vs 拎起对比）。（ShibaDog：当前仓库只有 Linux 端，Windows / macOS 部分随两端代码在参考分支 `kurocat-v1.5.4`，移植回来后恢复） |
+| **P1** | 🟡 跟进中 | **社区旧版头壳（`skull`）皮肤原文件迁移**：社区皮肤 `Dora`、`手绘侏儒兔` 仍使用 `skull` 部位（工坊打开会弹一键迁移提示，原文件暂未改，待与作者沟通）。 | KuroCat-Workshop | 见 `KuroCat-皮肤工坊修复交接.md`；上游工坊事项，不适用于 ShibaDog |
+| **P1** | 🟡 长期规划 | **网页专属造型同步到桌宠端**：社区皮肤「大喵」「奶咪」使用的造型目前仅网页工坊支持，导入桌宠会退化为普通小猫（工坊已加 ⚠ 提示）。 | 三端渲染器 | 后续版本按需补齐；上游工坊事项，不适用于 ShibaDog |
+| **P2** | 🟢 已建机制 | **官网桌宠与工坊 `renderer.js` / `spec.js` 保持单源同步**：通过 `scripts/sync-web-renderer.sh` 与 `scripts/sync-web-spec.sh` 由 `check-rig.sh` 自动卡点。 | 官网 / 工坊 | 不适用于 ShibaDog：官网与工坊文件已移出 `main`，`check-rig.sh` 不再做这项校验 |
 
 ---
 
@@ -84,6 +92,7 @@ ShibaDog fork：2026-11-28，当前版本 `v0.1.0`（未发布），见第〇节
 ### `v0.1.0`（2026-11-28 · ShibaDog 首个开发版本，未发布）
 
 - fork 自 KuroCat v1.5.4；柴犬造型与赤柴 / 黑柴皮肤（Linux 端）；改名 ShibaDog；移除应用内更新器与皮肤工坊入口。详见第〇节。
+- 仓库独立（2026-11-28）：`jxf119/shibadog` 改为独立仓库，历史重建（导入提交 + ShibaDog 提交），移出 KuroCat 官网 / 工坊 / 演示图 / 未移植的 Windows / macOS 代码，CI 只构建 Linux；应用源码（`linux/`、`shared/`）未变。
 
 ### `v1.5.4`（2026-11-27 · 当前线上最新）
 - **交互优化**：拖拽时**点击处即平滑对齐小猫后颈**（三端同步新增 `scruffPinchCanvasPoint`，按住拖拽时窗口平滑将后颈滑到光标处，惯性取纯鼠标位移，轻点/双击不跳动）。
