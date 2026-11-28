@@ -35,17 +35,13 @@
 #include <fcntl.h>
 #include <glib-unix.h>
 
-#define KUROCAT_VERSION_STR "1.5.4"
-static constexpr const char* APP_VERSION = KUROCAT_VERSION_STR;
-// Other KuroCat builds scan installed binaries for this marker (see readBinaryVersion) to find the
-// newest copy WITHOUT executing it. Always derived from KUROCAT_VERSION_STR.
-__attribute__((used)) static const char kVersionMarker[] = "KUROCAT_VERSION=" KUROCAT_VERSION_STR;
-static constexpr const char* UPDATE_PAGE_URL = "https://kurocat-download.app.workbuddy.host/?sharecode=JVAABIVZ7L";
-#if defined(__aarch64__) || defined(_M_ARM64)
-static constexpr const char* UPDATE_TAR_URL = "https://kurocat-download.app.workbuddy.host/downloads/KuroCat-Linux-arm64.tar.gz?sharecode=JVAABIVZ7L";
-#else
-static constexpr const char* UPDATE_TAR_URL = "https://kurocat-download.app.workbuddy.host/downloads/KuroCat-Linux-x86_64.tar.gz?sharecode=JVAABIVZ7L";
-#endif
+#define SHIBADOG_VERSION_STR "0.1.0"
+static constexpr const char* APP_VERSION = SHIBADOG_VERSION_STR;
+// Other ShibaDog builds scan installed binaries for this marker (see readBinaryVersion) to find the
+// newest copy WITHOUT executing it. Always derived from SHIBADOG_VERSION_STR.
+__attribute__((used)) static const char kVersionMarker[] = "SHIBADOG_VERSION=" SHIBADOG_VERSION_STR;
+// ShibaDog has no in-app updater: new versions are published on GitHub Releases.
+static constexpr const char* RELEASES_URL = "https://github.com/jxf119/shibadog/releases";
 
 struct LinuxApp {
     GtkWidget* window = nullptr;
@@ -134,12 +130,6 @@ struct LinuxApp {
     double demoStartTime = 0.0;
     int demoStepIdx = 0;
 
-    std::string availableUpdateVersion;
-    std::string availableUpdateUrl;
-    bool isUpdating = false;
-    bool isCheckingUpdates = false;
-    bool pendingManualUpdateCheck = false;
-
     // Cached window geometry (updated from configure-event). Querying it from the X server every
     // frame cost several synchronous round-trips per frame.
     int winX = 0, winY = 0, winW = 360, winH = 320;
@@ -163,9 +153,8 @@ static int versionToNumber(const std::string& v) {
     return parts[0] * 10000 + parts[1] * 100 + parts[2];
 }
 
-/// Reads the version baked into a kurocat binary without running it (0 = unknown / not kurocat).
-/// New builds carry "KUROCAT_VERSION=x.y.z"; builds up to 1.3.2 only contain "KuroCat/x.y.z"
-/// (their HTTP User-Agent).
+/// Reads the version baked into a shibadog binary without running it (0 = unknown / not shibadog).
+/// Builds carry "SHIBADOG_VERSION=x.y.z".
 static int readBinaryVersion(const std::string& path) {
     struct stat st{};
     if (stat(path.c_str(), &st) != 0 || !S_ISREG(st.st_mode) || st.st_size <= 0 || st.st_size > 64 * 1024 * 1024) return 0;
@@ -185,9 +174,7 @@ static int readBinaryVersion(const std::string& path) {
         }
         return 0;
     };
-    int v = scan(std::string("KUROCAT_") + "VERSION=");
-    if (v == 0) v = scan(std::string("KuroCat") + "/");
-    return v;
+    return scan(std::string("SHIBADOG_") + "VERSION=");
 }
 
 static std::string homeDir() {
@@ -196,7 +183,7 @@ static std::string homeDir() {
 }
 
 static std::string userLocalBinPath() {
-    return homeDir() + "/.local/bin/kurocat";
+    return homeDir() + "/.local/bin/shibadog";
 }
 
 static std::string resolvedPath(const std::string& p) {
@@ -215,7 +202,7 @@ static void redirectToNewestInstalledCopy(char** argv) {
     std::string self = n > 0 ? std::string(selfBuf, (size_t)n) : std::string();
     int best = versionToNumber(APP_VERSION);
     std::string bestPath;
-    const std::string candidates[] = { userLocalBinPath(), "/usr/bin/kurocat", "/usr/local/bin/kurocat" };
+    const std::string candidates[] = { userLocalBinPath(), "/usr/bin/shibadog", "/usr/local/bin/shibadog" };
     for (const auto& c : candidates) {
         if (access(c.c_str(), X_OK) != 0) continue;
         std::string real = resolvedPath(c);
@@ -224,7 +211,7 @@ static void redirectToNewestInstalledCopy(char** argv) {
         if (v > best) { best = v; bestPath = real; }
     }
     if (bestPath.empty()) return;
-    setenv("KUROCAT_NO_REDIRECT", "1", 1);
+    setenv("SHIBADOG_NO_REDIRECT", "1", 1);
     execv(bestPath.c_str(), argv);
     // exec failed: keep running this copy
 }
@@ -232,7 +219,7 @@ static void redirectToNewestInstalledCopy(char** argv) {
 static std::string lockFilePath() {
     const char* rt = std::getenv("XDG_RUNTIME_DIR");
     std::string dir = (rt && rt[0] && access(rt, W_OK) == 0) ? std::string(rt) : std::string("/tmp");
-    return dir + "/kurocat-" + std::to_string((long)getuid()) + ".lock";
+    return dir + "/shibadog-" + std::to_string((long)getuid()) + ".lock";
 }
 
 static bool waitForPidExit(pid_t pid, int timeoutMs) {
@@ -245,7 +232,7 @@ static bool waitForPidExit(pid_t pid, int timeoutMs) {
 
 /// Builds <= 1.3.2 had no single-instance lock at all, so a freshly installed version would run
 /// NEXT to the old one (two cats, and the old one still nagging about updates). Find them via
-/// /proc (same user, process name "kurocat") and stop them.
+/// /proc (same user, process name "shibadog") and stop them.
 static void terminateLegacyInstances() {
     pid_t self = getpid();
     uid_t uid = getuid();
@@ -261,7 +248,7 @@ static void terminateLegacyInstances() {
             std::ifstream comm(base + "/comm");
             std::string name;
             std::getline(comm, name);
-            if (name == "kurocat") victims.push_back(pid);
+            if (name == "shibadog") victims.push_back(pid);
         }
         closedir(d);
     }
@@ -282,7 +269,7 @@ static bool claimLock(int fd) {
     return true;
 }
 
-/// Returns false when this process should exit because an equal/newer KuroCat is already running
+/// Returns false when this process should exit because an equal/newer ShibaDog is already running
 /// (that one is woken up instead: shown again, click-through cancelled, menu opened).
 static bool acquireSingleInstance() {
     int fd = open(lockFilePath().c_str(), O_RDWR | O_CREAT | O_CLOEXEC, 0600);
@@ -302,7 +289,7 @@ static bool acquireSingleInstance() {
         close(fd);
         return false;
     }
-    kill((pid_t)otherPid, SIGTERM); // older KuroCat: replace it
+    kill((pid_t)otherPid, SIGTERM); // older ShibaDog: replace it
     for (int i = 0; i < 50; ++i) {
         usleep(100 * 1000);
         if (claimLock(fd)) {
@@ -332,7 +319,7 @@ static std::string getAutostartDir() {
 }
 
 static std::string getAutostartFilePath() {
-    return getAutostartDir() + "/kurocat.desktop";
+    return getAutostartDir() + "/shibadog.desktop";
 }
 
 static std::string getSelfExePath() {
@@ -342,7 +329,7 @@ static std::string getSelfExePath() {
         buf[len] = '\0';
         return std::string(buf);
     }
-    return "kurocat";
+    return "shibadog";
 }
 
 static bool isAutoStartEnabled() {
@@ -362,11 +349,11 @@ static bool setAutoStartEnabled(bool enable) {
     if (!f.is_open()) return false;
     f << "[Desktop Entry]\n"
       << "Type=Application\n"
-      << "Name=KuroCat\n"
-      << "Name[zh_CN]=KuroCat 黑猫桌宠\n"
-      << "Comment=Native desktop keyboard & mouse cat pet\n"
+      << "Name=ShibaDog\n"
+      << "Name[zh_CN]=ShibaDog 柴犬桌宠\n"
+      << "Comment=Native desktop keyboard & mouse shiba pet\n"
       << "Exec=\"" << exe << "\"\n"
-      << "Icon=kurocat\n"
+      << "Icon=shibadog\n"
       << "Terminal=false\n"
       << "X-GNOME-Autostart-enabled=true\n";
     return f.good();
@@ -534,313 +521,6 @@ static void openUrlInBrowser(const std::string& url) {
     }
 }
 
-struct LinuxUpdateResult {
-    bool ok = false;
-    bool manual = false;
-    bool hasUpdate = false;
-    std::string latestTag;
-    std::string releaseUrl;
-};
-
-static std::string extractJsonField(const std::string& json, const char* fieldName) {
-    std::string key = std::string("\"") + fieldName + "\"";
-    size_t pos = json.find(key);
-    if (pos == std::string::npos) return "";
-    pos = json.find(':', pos + key.size());
-    if (pos == std::string::npos) return "";
-    pos = json.find('"', pos + 1);
-    if (pos == std::string::npos) return "";
-    size_t end = json.find('"', pos + 1);
-    if (end == std::string::npos) return "";
-    return json.substr(pos + 1, end - pos - 1);
-}
-
-static bool isSemVerNewer(const std::string& lhs, const std::string& rhs) {
-    auto parse = [](const std::string& v) {
-        std::vector<int> parts;
-        size_t i = 0;
-        while (i < v.size() && (v[i] == 'v' || v[i] == 'V' || v[i] == ' ')) i++;
-        int cur = 0; bool inNum = false;
-        for (; i < v.size(); ++i) {
-            if (v[i] >= '0' && v[i] <= '9') { cur = cur * 10 + (v[i] - '0'); inNum = true; }
-            else if (v[i] == '.') { parts.push_back(inNum ? cur : 0); cur = 0; inNum = false; }
-            else break;
-        }
-        if (inNum) parts.push_back(cur);
-        return parts;
-    };
-    auto a = parse(lhs), b = parse(rhs);
-    size_t n = std::max(a.size(), b.size());
-    for (size_t i = 0; i < n; ++i) {
-        int va = i < a.size() ? a[i] : 0;
-        int vb = i < b.size() ? b[i] : 0;
-        if (va != vb) return va > vb;
-    }
-    return false;
-}
-
-static std::string extractVersionFromHtml(const std::string& html) {
-    auto parseVerAt = [&](size_t pos) -> std::string {
-        if (pos >= html.size() || (html[pos] != 'v' && html[pos] != 'V')) return "";
-        size_t i = pos + 1;
-        int dots = 0;
-        std::string ver = "v";
-        while (i < html.size()) {
-            char c = html[i];
-            if (c >= '0' && c <= '9') { ver.push_back(c); }
-            else if (c == '.') { dots++; ver.push_back(c); }
-            else break;
-            i++;
-        }
-        return (dots >= 2 && ver.size() > 5) ? ver : "";
-    };
-
-    size_t mPos = html.find("已发布");
-    if (mPos != std::string::npos) {
-        size_t searchStart = (mPos > 32) ? (mPos - 32) : 0;
-        for (size_t i = mPos; i > searchStart; --i) {
-            if (html[i - 1] == 'v' || html[i - 1] == 'V') {
-                std::string v = parseVerAt(i - 1);
-                if (!v.empty()) return v;
-            }
-        }
-    }
-    size_t vPos = html.find("版本 ");
-    if (vPos != std::string::npos) {
-        std::string v = parseVerAt(vPos + 7);
-        if (!v.empty()) return v;
-    }
-    return "";
-}
-
-static std::string fetchUrlBody(const char* url) {
-    std::string cmd = std::string("curl -fsSL --max-time 8 -A KuroCat/") + APP_VERSION + " '" + url +
-        "' 2>/dev/null || wget -qO- --timeout=8 '" + url + "' 2>/dev/null";
-    std::string body;
-    if (FILE* fp = popen(cmd.c_str(), "r")) {
-        char buf[1024];
-        while (size_t n = std::fread(buf, 1, sizeof(buf), fp)) body.append(buf, n);
-        pclose(fp);
-    }
-    return body;
-}
-
-static void startInAppUpdate();
-
-static void startAsyncUpdateCheck(bool manual, int delayMs = 0) {
-    if (g_app) {
-        if (g_app->isCheckingUpdates) {
-            if (manual) g_app->pendingManualUpdateCheck = true;
-            return;
-        }
-        g_app->isCheckingUpdates = true;
-        g_app->pendingManualUpdateCheck = manual;
-    }
-    std::thread([manual, delayMs]() {
-        if (delayMs > 0) usleep((useconds_t)delayMs * 1000);
-        auto* res = new LinuxUpdateResult();
-        res->manual = manual;
-
-        std::string body = fetchUrlBody("https://kurocat-download.app.workbuddy.host/version.json?sharecode=JVAABIVZ7L");
-        std::string tag = extractJsonField(body, "tag_name");
-        std::string url = extractJsonField(body, "html_url");
-
-        if (tag.empty()) {
-            std::string html = fetchUrlBody(UPDATE_PAGE_URL);
-            tag = extractVersionFromHtml(html);
-        }
-
-        if (!tag.empty()) {
-            res->ok = true;
-            res->latestTag = tag;
-            res->releaseUrl = url.empty() ? UPDATE_PAGE_URL : url;
-            res->hasUpdate = isSemVerNewer(tag, APP_VERSION);
-        }
-
-        g_idle_add(+[](gpointer data) -> gboolean {
-            auto* r = static_cast<LinuxUpdateResult*>(data);
-            bool isManual = r->manual;
-            if (g_app) {
-                isManual = isManual || g_app->pendingManualUpdateCheck;
-                g_app->isCheckingUpdates = false;
-                g_app->pendingManualUpdateCheck = false;
-            }
-            if (g_app && r->ok && r->hasUpdate) {
-                g_app->availableUpdateVersion = r->latestTag;
-                g_app->availableUpdateUrl = r->releaseUrl;
-                if (!isManual && g_app->settings.suppressAutoUpdatePrompt) {
-                    delete r;
-                    return G_SOURCE_REMOVE;
-                }
-                GtkWidget* dlg = gtk_message_dialog_new(
-                    nullptr, GTK_DIALOG_MODAL, GTK_MESSAGE_INFO, GTK_BUTTONS_NONE,
-                    "发现 KuroCat 新版本 %s", r->latestTag.c_str());
-                gtk_message_dialog_format_secondary_text(
-                    GTK_MESSAGE_DIALOG(dlg),
-                    "当前版本：v%s\n最新版本：%s\n\n点击「立即更新」将在后台自动下载并重启。\n点击「暂不更新」后续将不再自动弹窗提醒（随时可在右键菜单点击「检查更新」）。",
-                    APP_VERSION, r->latestTag.c_str());
-                gtk_dialog_add_button(GTK_DIALOG(dlg), "立即更新", GTK_RESPONSE_YES);
-                gtk_dialog_add_button(GTK_DIALOG(dlg), "暂不更新", GTK_RESPONSE_NO);
-                int resp = gtk_dialog_run(GTK_DIALOG(dlg));
-                gtk_widget_destroy(dlg);
-                if (resp == GTK_RESPONSE_YES) {
-                    g_app->settings.suppressAutoUpdatePrompt = false;
-                    g_app->settings.save();
-                    startInAppUpdate();
-                } else if (resp == GTK_RESPONSE_NO) {
-                    g_app->settings.suppressAutoUpdatePrompt = true;
-                    g_app->settings.save();
-                }
-            } else if (isManual) {
-                GtkWidget* dlg = gtk_message_dialog_new(
-                    nullptr, GTK_DIALOG_MODAL,
-                    r->ok ? GTK_MESSAGE_INFO : GTK_MESSAGE_WARNING, GTK_BUTTONS_OK,
-                    "%s", r->ok ? "已是最新版本" : "检查更新失败");
-                gtk_message_dialog_format_secondary_text(
-                    GTK_MESSAGE_DIALOG(dlg),
-                    "%s", r->ok ? "当前版本已是最新版本。" : "无法连接到更新服务器，请稍后重试或检查网络连接。");
-                gtk_dialog_run(GTK_DIALOG(dlg));
-                gtk_widget_destroy(dlg);
-            }
-            delete r;
-            return G_SOURCE_REMOVE;
-        }, res);
-    }).detach();
-}
-
-static std::string shQuote(const std::string& s) {
-    std::string out = "'";
-    for (char c : s) {
-        if (c == '\'') out += "'\\''";
-        else out += c;
-    }
-    return out + "'";
-}
-
-/// Writes a per-user launcher (~/.local/share/applications overrides /usr/share/applications for
-/// the same file name) so the app menu starts the per-user copy after a password-free update.
-static void writeUserDesktopEntry(const std::string& exePath) {
-    std::string dir = homeDir() + "/.local/share/applications";
-    g_mkdir_with_parents(dir.c_str(), 0755);
-    std::ofstream f(dir + "/kurocat.desktop");
-    if (!f.is_open()) return;
-    f << "[Desktop Entry]\n"
-      << "Name=KuroCat\n"
-      << "Name[zh_CN]=KuroCat 黑猫键盘桌宠\n"
-      << "Comment=Full-state keyboard & mouse desktop cat pet\n"
-      << "Comment[zh_CN]=打字/游戏全状态监听键盘小黑猫桌宠\n"
-      << "Exec=\"" << exePath << "\"\n"
-      << "Icon=kurocat\n"
-      << "Terminal=false\n"
-      << "Type=Application\n"
-      << "Categories=Utility;Amusement;\n"
-      << "StartupNotify=false\n";
-}
-
-static void startInAppUpdate() {
-    if (!g_app || g_app->isUpdating) return;
-    g_app->isUpdating = true;
-
-    std::thread([]() {
-        bool ok = false;
-        char exeBuf[PATH_MAX] = {};
-        ssize_t exeLen = readlink("/proc/self/exe", exeBuf, sizeof(exeBuf) - 1);
-        std::string exePath = (exeLen > 0) ? std::string(exeBuf, exeLen) : "";
-        const std::string deletedSuffix = " (deleted)"; // binary replaced on disk while running (e.g. .deb upgrade)
-        if (exePath.size() > deletedSuffix.size() &&
-            exePath.compare(exePath.size() - deletedSuffix.size(), deletedSuffix.size(), deletedSuffix) == 0) {
-            exePath.erase(exePath.size() - deletedSuffix.size());
-        }
-        std::string targetPath = exePath;
-
-        std::string workDir = "/tmp/kurocat_upd_" + std::to_string((long)getpid());
-        std::string tarPath = workDir + "/update.tar.gz";
-        std::string newBin = workDir + "/kurocat";
-
-        if (!exePath.empty()) {
-            std::string dlCmd = "mkdir -p " + shQuote(workDir) + " && (curl -fsSL --max-time 60 -o " + shQuote(tarPath) +
-                " " + shQuote(UPDATE_TAR_URL) + " || wget -qO " + shQuote(tarPath) + " --timeout=60 " + shQuote(UPDATE_TAR_URL) +
-                ") && tar -xzf " + shQuote(tarPath) + " -C " + shQuote(workDir);
-            if (std::system(dlCmd.c_str()) == 0) {
-                struct stat st{};
-                if (stat(newBin.c_str(), &st) == 0 && st.st_size > 10000) {
-                    size_t slash = exePath.rfind('/');
-                    std::string exeDir = (slash != std::string::npos) ? exePath.substr(0, slash) : ".";
-                    bool perUser = (access(exeDir.c_str(), W_OK) != 0);
-                    if (perUser) {
-                        // System-wide install (.deb in /usr/bin): previously this asked for the login
-                        // password via pkexec. Install for this user instead — no password needed —
-                        // and redirectToNewestInstalledCopy() makes every launcher pick it up.
-                        targetPath = userLocalBinPath();
-                    }
-                    std::string targetDir = targetPath.substr(0, targetPath.rfind('/'));
-                    std::string tmpTarget = targetPath + ".new";
-                    std::string installCmd = "mkdir -p " + shQuote(targetDir) +
-                        " && cp -f " + shQuote(newBin) + " " + shQuote(tmpTarget) +
-                        " && chmod 755 " + shQuote(tmpTarget) +
-                        " && mv -f " + shQuote(tmpTarget) + " " + shQuote(targetPath);
-                    if (std::system(installCmd.c_str()) == 0) {
-                        ok = true;
-                        if (perUser) {
-                            writeUserDesktopEntry(targetPath);
-                            std::string iconDir = homeDir() + "/.local/share/icons/hicolor/scalable/apps";
-                            std::string iconCmd = "[ -f " + shQuote(workDir + "/kurocat.svg") + " ] && mkdir -p " + shQuote(iconDir) +
-                                " && cp -f " + shQuote(workDir + "/kurocat.svg") + " " + shQuote(iconDir + "/kurocat.svg");
-                            (void)std::system(iconCmd.c_str());
-                        }
-                    }
-                }
-            }
-        }
-        std::string cleanupCmd = "rm -rf " + shQuote(workDir);
-        (void)std::system(cleanupCmd.c_str());
-
-        auto* res = new std::pair<bool, std::string>(ok, targetPath);
-        g_idle_add(+[](gpointer data) -> gboolean {
-            auto* p = static_cast<std::pair<bool, std::string>*>(data);
-            if (g_app) g_app->isUpdating = false;
-            if (p->first && !p->second.empty()) {
-                // Hand the single-instance lock to the new binary before it starts.
-                releaseSingleInstance();
-                pid_t pid = fork();
-                if (pid == 0) {
-                    execl(p->second.c_str(), p->second.c_str(), nullptr);
-                    _exit(127);
-                }
-                if (pid > 0) {
-                    gtk_main_quit();
-                } else {
-                    acquireSingleInstance();
-                    GtkWidget* dlg = gtk_message_dialog_new(
-                        nullptr, GTK_DIALOG_MODAL, GTK_MESSAGE_WARNING, GTK_BUTTONS_OK,
-                        "重启失败");
-                    gtk_message_dialog_format_secondary_text(
-                        GTK_MESSAGE_DIALOG(dlg),
-                        "新版本已安装到 %s，请手动重启 KuroCat。", p->second.c_str());
-                    gtk_dialog_run(GTK_DIALOG(dlg));
-                    gtk_widget_destroy(dlg);
-                }
-            } else {
-                GtkWidget* dlg = gtk_message_dialog_new(
-                    nullptr, GTK_DIALOG_MODAL, GTK_MESSAGE_WARNING, GTK_BUTTONS_YES_NO,
-                    "自动更新失败");
-                gtk_message_dialog_format_secondary_text(
-                    GTK_MESSAGE_DIALOG(dlg),
-                    "自动下载或替换安装包失败，是否打开下载页手动下载？");
-                int resp = gtk_dialog_run(GTK_DIALOG(dlg));
-                gtk_widget_destroy(dlg);
-                if (resp == GTK_RESPONSE_YES) {
-                    std::string url = (g_app && !g_app->availableUpdateUrl.empty())
-                        ? g_app->availableUpdateUrl : UPDATE_PAGE_URL;
-                    openUrlInBrowser(url);
-                }
-            }
-            delete p;
-            return G_SOURCE_REMOVE;
-        }, res);
-    }).detach();
-}
-
 static GdkPixbuf* createCatTrayPixbuf() {
     constexpr int sz = 32;
     cairo_surface_t* surf = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, sz, sz);
@@ -870,7 +550,7 @@ static GdkPixbuf* createCatTrayPixbuf() {
     return pb;
 }
 
-// MARK: - Skins (built-in coats + imported .kurocat files)
+// MARK: - Skins (built-in shiba coats + imported .shibadog / legacy .kurocat files)
 
 static const SkinSpec& activeSkin(const LinuxApp& app) {
     if (!app.settings.customSkin.empty())
@@ -898,7 +578,7 @@ static void showMessage(GtkMessageType type, const char* title, const std::strin
     GtkWidget* dlg = gtk_message_dialog_new(parent, GTK_DIALOG_MODAL, type, GTK_BUTTONS_NONE, "%s", title);
     if (!detail.empty()) gtk_message_dialog_format_secondary_text(GTK_MESSAGE_DIALOG(dlg), "%s", detail.c_str());
     gtk_dialog_add_button(GTK_DIALOG(dlg), "知道了", GTK_RESPONSE_OK);
-    gtk_window_set_title(GTK_WINDOW(dlg), "KuroCat 换装间");
+    gtk_window_set_title(GTK_WINDOW(dlg), "ShibaDog 换装间");
     gtk_window_set_keep_above(GTK_WINDOW(dlg), TRUE);
     gtk_dialog_run(GTK_DIALOG(dlg));
     gtk_widget_destroy(dlg);
@@ -957,7 +637,7 @@ static void refreshDressingRoom(LinuxApp& app) {
         gtk_label_set_markup(GTK_LABEL(app.dressingSubtitle), markup.c_str());
     }
     if (app.dressingFooter) {
-        std::string footerText = "皮肤独立保存在 " + abbreviatedSkinsDirText() + "（软件更新会自动保留）  ·  右键小猫 → 猫咪皮肤 可切换或备份";
+        std::string footerText = "皮肤独立保存在 " + abbreviatedSkinsDirText() + "（软件更新会自动保留）  ·  右键柴犬 → 柴犬皮肤 可切换或备份";
         gtk_label_set_text(GTK_LABEL(app.dressingFooter), footerText.c_str());
     }
     if (app.dressingPreview) gtk_widget_queue_draw(app.dressingPreview);
@@ -1005,7 +685,7 @@ static bool importDroppedFile(LinuxApp& app, const std::string& path, bool stric
     if (KeyboardSkinLibrary::looksLikeKeyboardFile(path)) {
         return importKeyboardSkinFile(app, path);
     }
-    if (hasSuffixCI(path, ".kurocat") || !strictExt) {
+    if (hasSuffixCI(path, ".shibadog") || hasSuffixCI(path, ".kurocat") || !strictExt) {
         return importSkinFile(app, path);
     }
     return false;
@@ -1055,7 +735,7 @@ static void chooseKeyboardSkinFile() {
         en ? "Cancel" : "取消", GTK_RESPONSE_CANCEL,
         en ? "Import" : "导入", GTK_RESPONSE_ACCEPT, nullptr);
     GtkFileFilter* filter = gtk_file_filter_new();
-    gtk_file_filter_set_name(filter, en ? "KuroCat Keyboard Skin (*.kurokb, *.json)" : "KuroCat 键盘皮肤 (*.kurokb, *.json)");
+    gtk_file_filter_set_name(filter, en ? "ShibaDog Keyboard Skin (*.kurokb, *.json)" : "ShibaDog 键盘皮肤 (*.kurokb, *.json)");
     gtk_file_filter_add_pattern(filter, "*.kurokb");
     gtk_file_filter_add_pattern(filter, "*.json");
     gtk_file_chooser_add_filter(GTK_FILE_CHOOSER(chooser), filter);
@@ -1069,11 +749,12 @@ static void chooseKeyboardSkinFile() {
 }
 
 static void chooseSkinFile() {
-    GtkWidget* chooser = gtk_file_chooser_dialog_new("选择 .kurocat 皮肤文件",
+    GtkWidget* chooser = gtk_file_chooser_dialog_new("选择 .shibadog 皮肤文件",
         g_app->dressingRoom ? GTK_WINDOW(g_app->dressingRoom) : nullptr, GTK_FILE_CHOOSER_ACTION_OPEN,
         "取消", GTK_RESPONSE_CANCEL, "导入", GTK_RESPONSE_ACCEPT, nullptr);
     GtkFileFilter* filter = gtk_file_filter_new();
-    gtk_file_filter_set_name(filter, "KuroCat 皮肤 (*.kurocat)");
+    gtk_file_filter_set_name(filter, "ShibaDog 皮肤 (*.shibadog, *.kurocat)");
+    gtk_file_filter_add_pattern(filter, "*.shibadog");
     gtk_file_filter_add_pattern(filter, "*.kurocat");
     gtk_file_chooser_add_filter(GTK_FILE_CHOOSER(chooser), filter);
     if (gtk_dialog_run(GTK_DIALOG(chooser)) == GTK_RESPONSE_ACCEPT) {
@@ -1203,7 +884,7 @@ static void showDressingRoom() {
     gtk_label_set_ellipsize(GTK_LABEL(subtitle), PANGO_ELLIPSIZE_END);
     gtk_label_set_max_width_chars(GTK_LABEL(subtitle), 20);
     g_app->dressingSubtitle = subtitle;
-    GtkWidget* hint = gtk_label_new("导入皮肤工坊做好的 .kurocat 文件，\n小猫会立刻换上新毛色。");
+    GtkWidget* hint = gtk_label_new("拖入或选择 .shibadog 皮肤文件，\n柴犬会立刻换上新毛色。");
     style(hint, "kc-hint");
     gtk_widget_set_halign(hint, GTK_ALIGN_START);
     gtk_box_pack_start(GTK_BOX(titles), title, FALSE, FALSE, 0);
@@ -1230,8 +911,8 @@ static void showDressingRoom() {
         cairo_set_dash(cr, nullptr, 0, 0);
         cairo_set_source_rgba(cr, 0.910, 0.588, 0.306, hover ? 1.0 : 0.85);
         drawPaw(cr, W / 2, H / 2 - 26, hover ? 1.15 : 1.0);
-        drawCenteredText(cr, w, hover ? "松手就换上啦" : "把 .kurocat 皮肤拖到这里", "Sans Bold 12", W / 2, H / 2 + 2, 0.353, 0.290, 0.251);
-        drawCenteredText(cr, w, "也可以直接拖到桌面上的小猫身上 · 点这里选择文件", "Sans 9", W / 2, H / 2 + 26, 0.627, 0.561, 0.510);
+        drawCenteredText(cr, w, hover ? "松手就换上啦" : "把 .shibadog 皮肤拖到这里", "Sans Bold 12", W / 2, H / 2 + 2, 0.353, 0.290, 0.251);
+        drawCenteredText(cr, w, "也可以直接拖到桌面上的柴犬身上 · 点这里选择文件", "Sans 9", W / 2, H / 2 + 26, 0.627, 0.561, 0.510);
         return FALSE;
     })), nullptr);
     g_signal_connect(drop, "button-press-event", G_CALLBACK(+[](GtkWidget*, GdkEventButton* e, gpointer) -> gboolean {
@@ -1264,7 +945,7 @@ static void showDressingRoom() {
     gtk_box_pack_start(GTK_BOX(box), g_app->dressingStatus, FALSE, FALSE, 0);
 
     std::string where = abbreviatedSkinsDirText();
-    GtkWidget* footer = gtk_label_new(("皮肤独立保存在 " + where + "（软件更新会自动保留）  ·  右键小猫 → 猫咪皮肤 可切换或备份").c_str());
+    GtkWidget* footer = gtk_label_new(("皮肤独立保存在 " + where + "（软件更新会自动保留）  ·  右键柴犬 → 柴犬皮肤 可切换或备份").c_str());
     g_app->dressingFooter = footer;
     style(footer, "kc-footer");
     gtk_label_set_line_wrap(GTK_LABEL(footer), TRUE);
@@ -1294,12 +975,12 @@ static void confirmDeleteSkin(const std::string& id) {
         "删除皮肤「%s」？", s->name.c_str());
     gtk_message_dialog_format_secondary_text(GTK_MESSAGE_DIALOG(dlg), "会从皮肤文件夹里删除这个文件，删除后需要重新导入。");
     gtk_dialog_add_buttons(GTK_DIALOG(dlg), "取消", GTK_RESPONSE_CANCEL, "删除", GTK_RESPONSE_ACCEPT, nullptr);
-    gtk_window_set_title(GTK_WINDOW(dlg), "KuroCat");
+    gtk_window_set_title(GTK_WINDOW(dlg), "ShibaDog");
     gtk_window_set_keep_above(GTK_WINDOW(dlg), TRUE);
     int response = gtk_dialog_run(GTK_DIALOG(dlg));
     gtk_widget_destroy(dlg);
     if (response != GTK_RESPONSE_ACCEPT) return;
-    if (!g_app->skins.remove(id)) { showMessage(GTK_MESSAGE_ERROR, "删除失败", "无法删除 " + SkinLibrary::dir() + "/" + id + ".kurocat"); return; }
+    if (!g_app->skins.remove(id)) { showMessage(GTK_MESSAGE_ERROR, "删除失败", "无法删除 " + SkinLibrary::dir() + "/" + id + ".shibadog"); return; }
     if (g_app->settings.customSkin == id) selectCustomSkin(*g_app, "");
     refreshDressingRoom(*g_app);
     refreshSettingsWindow(*g_app);
@@ -1310,7 +991,7 @@ static void confirmBatchDeleteSkins() {
     bool en = app.settings.isEnglish;
     auto tr = [&](const char* zh, const char* eng) -> const char* { return en ? eng : zh; };
     if (app.skins.skins.empty()) {
-        showMessage(GTK_MESSAGE_INFO, "KuroCat", tr("暂无已导入的自定义皮肤。", "No imported custom skins yet."));
+        showMessage(GTK_MESSAGE_INFO, "ShibaDog", tr("暂无已导入的自定义皮肤。", "No imported custom skins yet."));
         return;
     }
 
@@ -1328,8 +1009,8 @@ static void confirmBatchDeleteSkins() {
     gtk_container_set_border_width(GTK_CONTAINER(area), 12);
     gtk_box_set_spacing(GTK_BOX(area), 8);
 
-    GtkWidget* tip = gtk_label_new(tr("勾选要批量删除的 .kurocat 皮肤（内置猫咪不受影响）：",
-                                      "Check imported .kurocat skins to remove (built-in cats stay safe):"));
+    GtkWidget* tip = gtk_label_new(tr("勾选要批量删除的 .shibadog 皮肤（内置柴犬不受影响）：",
+                                      "Check imported .shibadog skins to remove (built-in shibas stay safe):"));
     gtk_widget_set_halign(tip, GTK_ALIGN_START);
     gtk_box_pack_start(GTK_BOX(area), tip, FALSE, FALSE, 0);
 
@@ -1418,11 +1099,11 @@ static void confirmBatchDeleteSkins() {
         GTK_DIALOG_MODAL, GTK_MESSAGE_QUESTION, GTK_BUTTONS_NONE,
         en ? "Delete %zu selected skin(s)?" : "确认批量删除这 %zu 款皮肤？", selectedIds.size());
     gtk_message_dialog_format_secondary_text(GTK_MESSAGE_DIALOG(ask),
-        tr("会从皮肤文件夹里删除对应 .kurocat 文件，删除后需要重新导入。",
-           "Selected .kurocat files will be removed from the skins folder."));
+        tr("会从皮肤文件夹里删除对应 .shibadog 文件，删除后需要重新导入。",
+           "Selected .shibadog files will be removed from the skins folder."));
     gtk_dialog_add_buttons(GTK_DIALOG(ask), tr("取消", "Cancel"), GTK_RESPONSE_CANCEL,
                            tr("全部删除", "Delete"), GTK_RESPONSE_ACCEPT, nullptr);
-    gtk_window_set_title(GTK_WINDOW(ask), "KuroCat");
+    gtk_window_set_title(GTK_WINDOW(ask), "ShibaDog");
     gtk_window_set_keep_above(GTK_WINDOW(ask), TRUE);
     int okDel = gtk_dialog_run(GTK_DIALOG(ask));
     gtk_widget_destroy(ask);
@@ -1450,7 +1131,7 @@ static void confirmDeleteKeyboardSkin(const std::string& id) {
         "删除键盘皮肤「%s」？", kb->name.c_str());
     gtk_message_dialog_format_secondary_text(GTK_MESSAGE_DIALOG(dlg), "会从键盘皮肤文件夹里删除这个文件，删除后需要重新导入。");
     gtk_dialog_add_buttons(GTK_DIALOG(dlg), "取消", GTK_RESPONSE_CANCEL, "删除", GTK_RESPONSE_ACCEPT, nullptr);
-    gtk_window_set_title(GTK_WINDOW(dlg), "KuroCat");
+    gtk_window_set_title(GTK_WINDOW(dlg), "ShibaDog");
     gtk_window_set_keep_above(GTK_WINDOW(dlg), TRUE);
     int response = gtk_dialog_run(GTK_DIALOG(dlg));
     gtk_widget_destroy(dlg);
@@ -1474,14 +1155,13 @@ static void refreshSettingsWindow(LinuxApp& app) {
 
     if (app.setCoatCombo) {
         gtk_combo_box_text_remove_all(GTK_COMBO_BOX_TEXT(app.setCoatCombo));
-        gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(app.setCoatCombo), tr("经典小黑猫", "Classic Black Cat"));
-        gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(app.setCoatCombo), tr("挖煤暹罗猫", "Siamese Cat"));
-        gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(app.setCoatCombo), tr("美短（银虎斑加白）", "Silver Tabby Shorthair"));
-        gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(app.setCoatCombo), tr("橘白猫", "Orange & White Cat"));
-        int sel = (int)app.settings.coatTheme;
+        // Combo rows: 0..1 = built-in shiba coats, then imported skins.
+        gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(app.setCoatCombo), tr("赤柴", "Red Shiba"));
+        gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(app.setCoatCombo), tr("黑柴", "Black Shiba"));
+        int sel = std::clamp((int)app.settings.coatTheme, 4, 5) - 4;
         for (size_t i = 0; i < app.skins.skins.size(); ++i) {
             gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(app.setCoatCombo), app.skins.skins[i].name.c_str());
-            if (!app.settings.customSkin.empty() && app.skins.skins[i].id == app.settings.customSkin) sel = 4 + (int)i;
+            if (!app.settings.customSkin.empty() && app.skins.skins[i].id == app.settings.customSkin) sel = 2 + (int)i;
         }
         gtk_combo_box_set_active(GTK_COMBO_BOX(app.setCoatCombo), sel);
     }
@@ -1594,7 +1274,7 @@ static void showSettingsWindow() {
 
     GtkWidget* win = gtk_window_new(GTK_WINDOW_TOPLEVEL);
     gtk_widget_set_name(win, "kuro-settings-win");
-    gtk_window_set_title(GTK_WINDOW(win), tr("KuroCat 设置", "KuroCat Settings"));
+    gtk_window_set_title(GTK_WINDOW(win), tr("ShibaDog 设置", "ShibaDog Settings"));
     int defW = 520, defH = 548;
     GdkRectangle wa = { 0, 0, 1280, 800 };
     if (GdkDisplay* dpy = gdk_display_get_default()) {
@@ -1655,7 +1335,7 @@ static void showSettingsWindow() {
     // Minimal Typographic Header (no logo, no emoji)
     GtkWidget* headerRow = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
     GtkWidget* headerLeft = gtk_box_new(GTK_ORIENTATION_VERTICAL, 2);
-    GtkWidget* titleLbl = gtk_label_new(tr("KuroCat 设置", "KuroCat Settings"));
+    GtkWidget* titleLbl = gtk_label_new(tr("ShibaDog 设置", "ShibaDog Settings"));
     gtk_widget_set_halign(titleLbl, GTK_ALIGN_START);
     gtk_style_context_add_class(gtk_widget_get_style_context(titleLbl), "kuro-title");
     std::string activeSkinName = activeSkin(app).name;
@@ -1708,24 +1388,24 @@ static void showSettingsWindow() {
         GtkWidget* g = makeTabGrid("appearance", tr("外观", "Appearance"));
         int r = 0;
 
-        gtk_grid_attach(GTK_GRID(g), leftLabel(tr("猫咪皮肤", "Cat Skin")), 0, r, 1, 1);
+        gtk_grid_attach(GTK_GRID(g), leftLabel(tr("柴犬皮肤", "Shiba Skin")), 0, r, 1, 1);
         app.setCoatCombo = gtk_combo_box_text_new();
         gtk_widget_set_hexpand(app.setCoatCombo, TRUE);
         g_signal_connect(app.setCoatCombo, "changed", G_CALLBACK(+[](GtkComboBox* cb, gpointer) {
             if (g_app->settingsUpdating) return;
             int idx = gtk_combo_box_get_active(cb);
             if (idx < 0) return;
-            if (idx < 4) {
-                auto coat = (CatCoatTheme)idx;
+            if (idx < 2) {
+                auto coat = (CatCoatTheme)(idx + 4);
                 g_app->settings.overrideSkinIris = false;
                 g_app->settings.coatTheme = coat;
                 g_app->settings.customSkin.clear();
                 g_app->settings.eyeTheme = coat == CatCoatTheme::Siamese ? EyeColorTheme::SiameseBlue :
                     (coat == CatCoatTheme::ClassicBlack ? EyeColorTheme::NeonChartreuse :
                     (coat == CatCoatTheme::Shorthair ? EyeColorTheme::ReferenceHazel : EyeColorTheme::WarmAmber));
-            } else if ((size_t)(idx - 4) < g_app->skins.skins.size()) {
+            } else if ((size_t)(idx - 2) < g_app->skins.skins.size()) {
                 g_app->settings.overrideSkinIris = false;
-                g_app->settings.customSkin = g_app->skins.skins[idx - 4].id;
+                g_app->settings.customSkin = g_app->skins.skins[idx - 2].id;
             }
             g_app->settings.save();
             updateInputShape(*g_app);
@@ -2225,10 +1905,8 @@ static void showPopupMenu(LinuxApp& app, GdkEventButton* evt) {
             }), (gpointer)(intptr_t)c);
             gtk_menu_shell_append(GTK_MENU_SHELL(sub), it);
         };
-        addCoat(tr("经典小黑猫 (原版)", "Classic Black Cat"), CatCoatTheme::ClassicBlack);
-        addCoat(tr("挖煤暹罗猫", "Siamese Cat"), CatCoatTheme::Siamese);
-        addCoat(tr("美短（银虎斑加白）", "Silver Tabby Shorthair"), CatCoatTheme::Shorthair);
-        addCoat(tr("橘白猫", "Orange & White Cat"), CatCoatTheme::OrangeWhite);
+        addCoat(tr("赤柴", "Red Shiba"), CatCoatTheme::ShibaRed);
+        addCoat(tr("黑柴", "Black Shiba"), CatCoatTheme::ShibaBlack);
         if (!app.skins.skins.empty()) gtk_menu_shell_append(GTK_MENU_SHELL(sub), gtk_separator_menu_item_new());
         for (const SkinSpec& s : app.skins.skins) {
             GtkWidget* it = gtk_check_menu_item_new_with_label(s.name.c_str());
@@ -2262,23 +1940,13 @@ static void showPopupMenu(LinuxApp& app, GdkEventButton* evt) {
         g_signal_connect(importItem, "activate", G_CALLBACK(+[](GtkMenuItem*, gpointer) { showDressingRoom(); }), nullptr);
         gtk_menu_shell_append(GTK_MENU_SHELL(sub), importItem);
 
-        GtkWidget* subWorkshopItem = gtk_menu_item_new_with_label(tr("打开皮肤工坊…", "Open Skin Workshop…"));
-        g_signal_connect(subWorkshopItem, "activate", G_CALLBACK(+[](GtkMenuItem*, gpointer) {
-            openUrlInBrowser("https://chanke17.github.io/KuroCat-Workshop/");
-        }), nullptr);
-        gtk_menu_shell_append(GTK_MENU_SHELL(sub), subWorkshopItem);
-
-        GtkWidget* parent = gtk_menu_item_new_with_label(tr("猫咪皮肤 🐱", "Cat Skin 🐱"));
+        GtkWidget* parent = gtk_menu_item_new_with_label(tr("柴犬皮肤 🐶", "Shiba Skin 🐶"));
         gtk_menu_item_set_submenu(GTK_MENU_ITEM(parent), sub);
         gtk_menu_shell_append(GTK_MENU_SHELL(menu), parent);
     }
 
-    addAction(tr("🎨 皮肤工坊（制作皮肤）…", "🎨 Skin Workshop (Create Skins)…"), G_CALLBACK(+[](GtkMenuItem*, gpointer) {
-        openUrlInBrowser("https://chanke17.github.io/KuroCat-Workshop/");
-    }));
-
-    addAction(tr("🌐 软件官网 (kurocat.cc)", "🌐 Website (kurocat.cc)"), G_CALLBACK(+[](GtkMenuItem*, gpointer) {
-        openUrlInBrowser("https://kurocat.cc");
+    addAction(tr("🌐 项目主页 (GitHub)", "🌐 Project Page (GitHub)"), G_CALLBACK(+[](GtkMenuItem*, gpointer) {
+        openUrlInBrowser("https://github.com/jxf119/shibadog");
     }));
 
     {
@@ -2299,31 +1967,14 @@ static void showPopupMenu(LinuxApp& app, GdkEventButton* evt) {
     }));
 
     addSep();
-    if (!app.availableUpdateVersion.empty()) {
-        std::string lbl = app.isUpdating
-            ? (std::string(tr("⏳ 正在下载更新 ", "⏳ Downloading update ")) + app.availableUpdateVersion + "...")
-            : (std::string(tr("🆕 发现新版本 ", "🆕 Update Available ")) + app.availableUpdateVersion);
-        if (app.isUpdating) {
-            GtkWidget* item = gtk_menu_item_new_with_label(lbl.c_str());
-            gtk_widget_set_sensitive(item, FALSE);
-            gtk_menu_shell_append(GTK_MENU_SHELL(menu), item);
-        } else {
-            addAction(lbl.c_str(), G_CALLBACK(+[](GtkMenuItem*, gpointer) {
-                startInAppUpdate();
-            }));
-        }
-    } else if (app.isCheckingUpdates) {
-        GtkWidget* item = gtk_menu_item_new_with_label(tr("⏳ 正在检查更新...", "⏳ Checking for Updates..."));
-        gtk_widget_set_sensitive(item, FALSE);
-        gtk_menu_shell_append(GTK_MENU_SHELL(menu), item);
-    } else {
-        std::string lbl = std::string(tr("检查更新 (当前 v", "Check for Updates (v")) + APP_VERSION + ")";
+    {
+        std::string lbl = std::string(tr("获取更新 (当前 v", "Get Updates (v")) + APP_VERSION + ")";
         addAction(lbl.c_str(), G_CALLBACK(+[](GtkMenuItem*, gpointer) {
-            startAsyncUpdateCheck(true, 0);
+            openUrlInBrowser(RELEASES_URL);
         }));
     }
     addSep();
-    addAction(tr("退出 KuroCat", "Quit KuroCat"), G_CALLBACK(+[](GtkMenuItem*, gpointer) {
+    addAction(tr("退出 ShibaDog", "Quit ShibaDog"), G_CALLBACK(+[](GtkMenuItem*, gpointer) {
         releaseSingleInstance();
         gtk_main_quit();
     }));
@@ -3029,7 +2680,7 @@ static gboolean onQuitSignal(gpointer) {
     return G_SOURCE_REMOVE;
 }
 
-/// SIGUSR1 = "KuroCat was launched again": show the cat, cancel full click-through, open the menu.
+/// SIGUSR1 = "ShibaDog was launched again": show the cat, cancel full click-through, open the menu.
 static gboolean onWakeSignal(gpointer) {
     if (!g_app || !g_app->window) return G_SOURCE_CONTINUE;
     if (g_app->settings.fullClickThrough) {
@@ -3048,11 +2699,11 @@ static gboolean onWakeSignal(gpointer) {
 int main(int argc, char** argv) {
     SkinSpec::appVersion = APP_VERSION; // skins carrying a newer minAppVersion are refused with an upgrade hint
     if (argc > 1 && (std::strcmp(argv[1], "--version") == 0 || std::strcmp(argv[1], "-v") == 0)) {
-        std::printf("KuroCat %s\n", APP_VERSION);
+        std::printf("ShibaDog %s\n", APP_VERSION);
         return 0;
     }
-    if (!std::getenv("KUROCAT_NO_REDIRECT")) redirectToNewestInstalledCopy(argv);
-    unsetenv("KUROCAT_NO_REDIRECT");
+    if (!std::getenv("SHIBADOG_NO_REDIRECT")) redirectToNewestInstalledCopy(argv);
+    unsetenv("SHIBADOG_NO_REDIRECT");
 
     // The XInput2 reader runs on its own thread with its own Display. libX11 < 1.8 (统信 UOS 20,
     // 麒麟 V10, Debian 10/11) is not thread-safe unless this is called before any other Xlib call.
@@ -3085,12 +2736,12 @@ int main(int argc, char** argv) {
     for (int i = 1; i < argc; ++i) {
         if (!argv[i] || argv[i][0] == '-') continue;
         std::string arg = argv[i];
-        if (KeyboardSkinLibrary::looksLikeKeyboardFile(arg) || hasSuffixCI(arg, ".kurocat")) {
+        if (KeyboardSkinLibrary::looksLikeKeyboardFile(arg) || hasSuffixCI(arg, ".shibadog") || hasSuffixCI(arg, ".kurocat")) {
             importDroppedFile(app, arg, true);
         }
     }
     if (isAutoStartEnabled()) {
-        // Keep Exec path updated if user moved portable kurocat binary
+        // Keep Exec path updated if user moved portable shibadog binary
         setAutoStartEnabled(true);
     }
 
@@ -3109,7 +2760,7 @@ int main(int argc, char** argv) {
     app.input.start();
 
     app.window = gtk_window_new(GTK_WINDOW_TOPLEVEL);
-    gtk_window_set_title(GTK_WINDOW(app.window), "KuroCat");
+    gtk_window_set_title(GTK_WINDOW(app.window), "ShibaDog");
     gtk_window_set_decorated(GTK_WINDOW(app.window), FALSE);
     gtk_window_set_skip_taskbar_hint(GTK_WINDOW(app.window), app.settings.obsCaptureMode == 0);
     gtk_window_set_skip_pager_hint(GTK_WINDOW(app.window), app.settings.obsCaptureMode == 0);
@@ -3148,7 +2799,7 @@ int main(int argc, char** argv) {
         return FALSE;
     }), nullptr);
     g_signal_connect(app.window, "destroy", G_CALLBACK(gtk_main_quit), nullptr);
-    enableSkinDrop(app.window, true, true); // .kurocat / .kurokb / keyboard.json dropped onto the cat is imported and worn right away
+    enableSkinDrop(app.window, true, true); // .shibadog (legacy .kurocat) / .kurokb / keyboard.json dropped onto the pet is imported and worn right away
     g_signal_connect(app.window, "realize", G_CALLBACK(+[](GtkWidget* w, gpointer) {
         updateInputShape(*g_app);
         if (GdkWindow* gw = gtk_widget_get_window(w)) {
@@ -3164,7 +2815,7 @@ int main(int argc, char** argv) {
     G_GNUC_BEGIN_IGNORE_DEPRECATIONS
     if (GdkPixbuf* pb = createCatTrayPixbuf()) {
         app.trayIcon = gtk_status_icon_new_from_pixbuf(pb);
-        gtk_status_icon_set_tooltip_text(app.trayIcon, "KuroCat 黑猫键盘桌宠 (右键设置)");
+        gtk_status_icon_set_tooltip_text(app.trayIcon, "ShibaDog 柴犬桌宠 (右键设置)");
         g_signal_connect(app.trayIcon, "popup-menu", G_CALLBACK(+[](GtkStatusIcon*, guint, guint, gpointer) {
             showPopupMenu(*g_app, nullptr);
         }), nullptr);
@@ -3182,7 +2833,6 @@ int main(int argc, char** argv) {
     app.lastTickTime = nowSeconds();
     startMusicPoller();
     scheduleFrames(desiredFrameIntervalMs(app));
-    startAsyncUpdateCheck(false, 2500);
 
     gtk_main();
     stopMusicPoller();

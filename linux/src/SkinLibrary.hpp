@@ -1,8 +1,8 @@
 #pragma once
-// Imported `.kurocat` skins live in $XDG_DATA_HOME/kurocat/skins (default ~/.local/share/kurocat/skins),
-// one file per skin named <content-hash>.kurocat. Built-in coats are not stored here.
-// Imported `.kurokb` / `keyboard.json` keyboard skins live in $XDG_CONFIG_HOME/kurocat/keyboards
-// (default ~/.config/kurocat/keyboards), named <content-hash>.kurokb.
+// Imported `.shibadog` skins (legacy `.kurocat` files still load) live in $XDG_DATA_HOME/shibadog/skins
+// (default ~/.local/share/shibadog/skins), one file per skin named <content-hash>.shibadog. Built-in coats
+// are not stored here. Imported `.kurokb` / `keyboard.json` keyboard skins live in
+// $XDG_CONFIG_HOME/shibadog/keyboards (default ~/.config/shibadog/keyboards), named <content-hash>.kurokb.
 #include <algorithm>
 #include <cctype>
 #include <cerrno>
@@ -45,7 +45,7 @@ struct SkinLibrary {
             const char* home = std::getenv("HOME");
             base = std::string(home ? home : "/tmp") + "/.local/share";
         }
-        return base + "/kurocat/skins";
+        return base + "/shibadog/skins";
     }
 
     static std::string dir() {
@@ -75,11 +75,13 @@ struct SkinLibrary {
         if (!d) return;
         while (dirent* e = readdir(d)) {
             std::string n = e->d_name;
-            if (n.size() < 9 || n.compare(n.size() - 8, 8, ".kurocat") != 0) continue;
+            bool shibaSkin = n.size() >= 10 && n.compare(n.size() - 9, 9, ".shibadog") == 0;
+            bool legacySkin = n.size() >= 9 && n.compare(n.size() - 8, 8, ".kurocat") == 0;
+            if (!shibaSkin && !legacySkin) continue;
             SkinSpec s;
             std::string err;
             if (SkinSpec::loadFile(dir() + "/" + n, s, err)) skins.push_back(std::move(s));
-            else std::fprintf(stderr, "KuroCat: skipping skin %s: %s\n", n.c_str(), err.c_str());
+            else std::fprintf(stderr, "ShibaDog: skipping skin %s: %s\n", n.c_str(), err.c_str());
         }
         closedir(d);
         std::sort(skins.begin(), skins.end(), [](const SkinSpec& a, const SkinSpec& b) { return a.name < b.name; });
@@ -105,7 +107,7 @@ struct SkinLibrary {
         SkinSpec spec;
         if (!SkinSpec::parse(bytes, spec, error)) return false;
         if (!ensureDir()) { error = "无法创建皮肤文件夹 " + dir(); return false; }
-        std::string target = dir() + "/" + spec.id + ".kurocat";
+        std::string target = dir() + "/" + spec.id + ".shibadog";
         std::string tmp = target + ".tmp";
         FILE* o = std::fopen(tmp.c_str(), "wb");
         if (!o) { error = "无法写入皮肤文件夹 " + dir(); return false; }
@@ -119,7 +121,9 @@ struct SkinLibrary {
 
     bool remove(const std::string& id) {
         if (id.empty() || id.find('/') != std::string::npos || id.find("..") != std::string::npos) return false;
-        bool ok = unlink((dir() + "/" + id + ".kurocat").c_str()) == 0;
+        std::string base = dir() + "/" + id;
+        // Skins imported by KuroCat builds were stored as .kurocat; they must stay removable.
+        bool ok = unlink((base + ".shibadog").c_str()) == 0 || unlink((base + ".kurocat").c_str()) == 0;
         reload();
         return ok;
     }
@@ -132,7 +136,8 @@ struct SkinLibrary {
                 if (failedOut) failedOut->push_back(id);
                 continue;
             }
-            if (unlink((dir() + "/" + id + ".kurocat").c_str()) == 0) {
+            std::string base = dir() + "/" + id;
+            if (unlink((base + ".shibadog").c_str()) == 0 || unlink((base + ".kurocat").c_str()) == 0) {
                 removed.push_back(id);
             } else if (failedOut) {
                 failedOut->push_back(id);
@@ -154,7 +159,7 @@ struct KeyboardSkinLibrary {
             const char* home = std::getenv("HOME");
             base = std::string(home ? home : "/tmp") + "/.config";
         }
-        return base + "/kurocat/keyboards";
+        return base + "/shibadog/keyboards";
     }
 
     static std::string dir() { return directory(); }
@@ -222,7 +227,7 @@ struct KeyboardSkinLibrary {
                 }
                 if (!dup) skins.push_back(std::move(s));
             } else {
-                std::fprintf(stderr, "KuroCat: skipping keyboard skin %s: %s\n", n.c_str(), err.c_str());
+                std::fprintf(stderr, "ShibaDog: skipping keyboard skin %s: %s\n", n.c_str(), err.c_str());
             }
         }
         closedir(d);

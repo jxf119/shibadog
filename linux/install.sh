@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# KuroCat 免密码安装：只安装给当前用户（~/.local），不需要 sudo / 开机密码。
+# ShibaDog 免密码安装：只安装给当前用户（~/.local），不需要 sudo / 开机密码。
 # 适用于 统信 UOS、银河麒麟 Kylin、深度 Deepin、Ubuntu、Debian 等。
 # 用法：在解压后的文件夹里右键「在终端中打开」，执行：bash install.sh
 set -euo pipefail
@@ -10,14 +10,14 @@ BIN_DIR="$HOME/.local/bin"
 APP_DIR="$DATA_HOME/applications"
 ICON_DIR="$DATA_HOME/icons/hicolor/scalable/apps"
 
-if [ ! -f "$HERE/kurocat" ]; then
-    echo "找不到 kurocat 程序文件，请在解压后的 KuroCat 文件夹里运行本脚本。" >&2
+if [ ! -f "$HERE/shibadog" ]; then
+    echo "找不到 shibadog 程序文件，请在解压后的 ShibaDog 文件夹里运行本脚本。" >&2
     exit 1
 fi
 
 # 先确认这台电脑能运行（CPU 架构 / 系统 glibc 版本），避免装完了才发现打不开
-if ! VERSION_OUT="$("$HERE/kurocat" --version 2>&1)"; then
-    echo "这台电脑无法运行当前的 KuroCat 安装包：" >&2
+if ! VERSION_OUT="$("$HERE/shibadog" --version 2>&1)"; then
+    echo "这台电脑无法运行当前的 ShibaDog 安装包：" >&2
     echo "  $VERSION_OUT" >&2
     echo "" >&2
     echo "常见原因：" >&2
@@ -29,34 +29,34 @@ fi
 
 mkdir -p "$BIN_DIR" "$APP_DIR" "$ICON_DIR"
 
-# 先关掉正在运行的旧版小猫（新版本启动时也会自动接管，这里只是更干净）
-pkill -x kurocat >/dev/null 2>&1 || true
+# 先关掉正在运行的旧版柴犬（新版本启动时也会自动接管，这里只是更干净）
+pkill -x shibadog >/dev/null 2>&1 || true
 
-install -m 755 "$HERE/kurocat" "$BIN_DIR/kurocat.new"
-mv -f "$BIN_DIR/kurocat.new" "$BIN_DIR/kurocat"
-[ -f "$HERE/kurocat.svg" ] && install -m 644 "$HERE/kurocat.svg" "$ICON_DIR/kurocat.svg"
+install -m 755 "$HERE/shibadog" "$BIN_DIR/shibadog.new"
+mv -f "$BIN_DIR/shibadog.new" "$BIN_DIR/shibadog"
+[ -f "$HERE/shibadog.svg" ] && install -m 644 "$HERE/shibadog.svg" "$ICON_DIR/shibadog.svg"
 
 # 写入「开始菜单 / 启动器」图标（同名文件会覆盖系统里旧的 .deb 版本入口）
-if [ -f "$HERE/kurocat.desktop" ]; then
-    sed "s|^Exec=.*|Exec=\"$BIN_DIR/kurocat\"|" "$HERE/kurocat.desktop" > "$APP_DIR/kurocat.desktop"
+if [ -f "$HERE/shibadog.desktop" ]; then
+    sed "s|^Exec=.*|Exec=\"$BIN_DIR/shibadog\"|" "$HERE/shibadog.desktop" > "$APP_DIR/shibadog.desktop"
 else
-    cat > "$APP_DIR/kurocat.desktop" <<EOF
+    cat > "$APP_DIR/shibadog.desktop" <<EOF
 [Desktop Entry]
-Name=KuroCat
-Name[zh_CN]=KuroCat 黑猫键盘桌宠
-Exec="$BIN_DIR/kurocat"
-Icon=kurocat
+Name=ShibaDog
+Name[zh_CN]=ShibaDog 柴犬桌宠
+Exec="$BIN_DIR/shibadog"
+Icon=shibadog
 Terminal=false
 Type=Application
 Categories=Utility;Amusement;
 EOF
 fi
-chmod 644 "$APP_DIR/kurocat.desktop"
+chmod 644 "$APP_DIR/shibadog.desktop"
 command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database "$APP_DIR" >/dev/null 2>&1 || true
 command -v gtk-update-icon-cache >/dev/null 2>&1 && gtk-update-icon-cache -q "$DATA_HOME/icons/hicolor" >/dev/null 2>&1 || true
 
-echo "KuroCat 已安装到 $BIN_DIR/kurocat（$VERSION_OUT），无需管理员密码。"
-echo "以后可以在「启动器 / 开始菜单」里搜索 KuroCat 打开；卸载请运行 bash uninstall.sh"
+echo "ShibaDog 已安装到 $BIN_DIR/shibadog（$VERSION_OUT），无需管理员密码。"
+echo "以后可以在「启动器 / 开始菜单」里搜索 ShibaDog 打开；卸载请运行 bash uninstall.sh"
 
 # 立即启动
-nohup "$BIN_DIR/kurocat" >/dev/null 2>&1 &
+nohup "$BIN_DIR/shibadog" >/dev/null 2>&1 &
