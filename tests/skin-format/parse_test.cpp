@@ -23,18 +23,18 @@ static SkinSpec accepts(const std::string& json) {
 
 int main() {
     // Templates + sample from the repo
-    for (const char* f : {"skins/black.kurocat", "skins/siamese.kurocat", "skins/shorthair.kurocat", "skins/orangeWhite.kurocat",
-                          "skins/samples/curve-regions-demo.kurocat"}) {
+    for (const char* f : {"tests/skin-format/fixtures/black.kurocat", "tests/skin-format/fixtures/siamese.kurocat", "tests/skin-format/fixtures/shorthair.kurocat", "tests/skin-format/fixtures/orangeWhite.kurocat",
+                          "tests/skin-format/fixtures/curve-regions-demo.kurocat"}) {
         SkinSpec s; std::string err;
         bool ok = SkinSpec::loadFile(f, s, err);
         CHECK(ok, f);
         if (!ok) std::printf("      %s\n", err.c_str());
     }
     SkinSpec demo; std::string err;
-    SkinSpec::loadFile("skins/samples/curve-regions-demo.kurocat", demo, err);
+    SkinSpec::loadFile("tests/skin-format/fixtures/curve-regions-demo.kurocat", demo, err);
     CHECK(demo.regions.size() == 6 && demo.regions[0].flat.size() == 7 * 16, "sample regions flattened (16 segments per cubic)");
     CHECK(demo.shape.bodyWidth == 1.25f && demo.palette.earInner.set && !demo.palette.iris.set, "sample shape/palette");
-    SkinSpec sh; SkinSpec::loadFile("skins/shorthair.kurocat", sh, err);
+    SkinSpec sh; SkinSpec::loadFile("tests/skin-format/fixtures/shorthair.kurocat", sh, err);
     CHECK(sh.headSurface == SkinHeadSurface::Plane && sh.shape.pawStagger == 0 && sh.marks.size() == 17, "shorthair template");
     CHECK(sh.marks.back().space == SkinSpace::Tail && sh.marks.back().stroke, "shorthair tail rings");
     CHECK(!sh.idleLegsTinted && demo.idleLegsTinted, "idleLegs: templates keep chest-coloured legs, other skins default to tinted");

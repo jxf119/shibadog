@@ -3,9 +3,6 @@
 
 Each port keeps a marked block that this script owns:
   shared/Rig.hpp               (Windows + Linux)   // <rig:generated> ... // </rig:generated>
-  Sources/CatPhysics.swift     (macOS)             // <rig:generated> ... // </rig:generated>
-  homepage/pet/renderer.js     (kurocat.cc pet)    // <rig:generated> ... // </rig:generated>
-  <workshop>/renderer.js       (KuroCat-Workshop, sibling repo, when found or given with --workshop)
 
 Usage:
   python3 scripts/gen-rig.py            rewrite the blocks
@@ -50,19 +47,6 @@ def cpp_block(consts):
     return '\n'.join(lines)
 
 
-def swift_block(consts):
-    lines = [f'// {BEGIN} {NOTE}', 'enum KuroRig {']
-    for k, v in consts:
-        lines.append(f'    static let {k}: CGFloat = {num(v)}')
-    lines += ['}', f'// {END}']
-    return '\n'.join(lines)
-
-
-def js_block(consts, indent='  '):
-    body = ', '.join(f'{k}: {num(v)}' for k, v in consts)
-    return '\n'.join([f'{indent}// {BEGIN} {NOTE}', f'{indent}const RIG = Object.freeze({{ {body} }});', f'{indent}// {END}'])
-
-
 BLOCK_RE = re.compile(r'[ \t]*// ' + re.escape(BEGIN) + r'.*?// ' + re.escape(END), re.S)
 
 
@@ -73,45 +57,21 @@ def apply(text, block, insert):
     return insert(text, block)
 
 
-def after_use_strict(text, block):
-    m = re.search(r"^\s*'use strict';\s*$", text, re.M)
-    if not m:
-        raise SystemExit("no 'use strict'; line to put the RIG block after")
-    return text[:m.end()] + '\n\n' + block + '\n' + text[m.end():]
-
-
-def append_end(text, block):
-    return text.rstrip('\n') + '\n\n' + block + '\n'
-
-
 def cpp_insert(text, block):
     raise SystemExit('shared/Rig.hpp has no generated block; restore it from git')
 
 
-def targets(workshop):
-    out = [
-        (ROOT / 'shared/Rig.hpp', cpp_block, cpp_insert),
-        (ROOT / 'Sources/CatPhysics.swift', swift_block, append_end),
-        (ROOT / 'homepage/pet/renderer.js', js_block, after_use_strict),
-    ]
-    if workshop:
-        out.append((workshop / 'renderer.js', js_block, after_use_strict))
-    return out
+def targets():
+    return [(ROOT / 'shared/Rig.hpp', cpp_block, cpp_insert)]
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--check', action='store_true')
-    ap.add_argument('--workshop', type=Path, help='KuroCat-Workshop checkout (default: ../KuroCat-Workshop when present)')
     args = ap.parse_args()
-    workshop = args.workshop or (ROOT.parent / 'KuroCat-Workshop')
-    if not (workshop / 'renderer.js').exists():
-        if args.workshop:
-            raise SystemExit(f'{workshop}/renderer.js not found')
-        workshop = None
     consts = load()
     stale = []
-    for path, make, insert in targets(workshop):
+    for path, make, insert in targets():
         text = path.read_text(encoding='utf-8')
         new = apply(text, make(consts), insert)
         if new != text:
