@@ -1,4 +1,4 @@
-name: Build KuroCat (macOS, Windows & Linux/UOS)
+name: Build ShibaDog (macOS, Windows & Linux/UOS)
 
 on:
   push:
@@ -128,7 +128,7 @@ jobs:
           DEB_VER="${GITHUB_REF_NAME#v}"
           if [[ ! "$DEB_VER" =~ ^[0-9]+\.[0-9]+ ]]; then DEB_VER="1.2.0"; fi
           docker run --rm -v "$PWD":/src -w /src \
-            -e DEB_VER="$DEB_VER" -e TAR_ARCH="${{ matrix.tar_arch }}" -e KUROCAT_MAX_GLIBC=2.28 \
+            -e DEB_VER="$DEB_VER" -e TAR_ARCH="${{ matrix.tar_arch }}" -e SHIBADOG_MAX_GLIBC=2.28 \
             debian:buster bash -euo pipefail -c '
               # buster is archived: point apt at archive.debian.org
               sed -i -e "s|deb.debian.org|archive.debian.org|g" \
@@ -141,19 +141,19 @@ jobs:
               chmod +x build.sh build_deb.sh install.sh uninstall.sh
               ./build.sh
               ./build_deb.sh "$DEB_VER"
-              tar -czf "KuroCat-Linux-${TAR_ARCH}.tar.gz" \
-                kurocat kurocat.desktop kurocat.svg install.sh uninstall.sh 安装说明.txt
+              tar -czf "ShibaDog-Linux-${TAR_ARCH}.tar.gz" \
+                shibadog shibadog.desktop shibadog.svg install.sh uninstall.sh 安装说明.txt
             '
           sudo chown -R "$(id -u):$(id -g)" linux
-          ls -lh "linux/KuroCat-Linux-${{ matrix.arch }}.deb" "linux/KuroCat-Linux-${{ matrix.tar_arch }}.tar.gz"
+          ls -lh "linux/ShibaDog-Linux-${{ matrix.arch }}.deb" "linux/ShibaDog-Linux-${{ matrix.tar_arch }}.tar.gz"
 
       - name: Upload Linux artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: KuroCat-Linux-${{ matrix.arch }}
+          name: ShibaDog-Linux-${{ matrix.arch }}
           path: |
-            linux/KuroCat-Linux-${{ matrix.arch }}.deb
-            linux/KuroCat-Linux-${{ matrix.tar_arch }}.tar.gz
+            linux/ShibaDog-Linux-${{ matrix.arch }}.deb
+            linux/ShibaDog-Linux-${{ matrix.tar_arch }}.tar.gz
 
   release:
     needs: [ build-windows, build-macos, build-linux ]
@@ -179,7 +179,7 @@ jobs:
             dist/KuroCat-macOS-universal.zip
             dist/KuroCat-Windows-x64.exe
             dist/KuroCat-Windows-x64.zip
-            dist/KuroCat-Linux-amd64.deb
-            dist/KuroCat-Linux-x86_64.tar.gz
-            dist/KuroCat-Linux-arm64.deb
-            dist/KuroCat-Linux-arm64.tar.gz
+            dist/ShibaDog-Linux-amd64.deb
+            dist/ShibaDog-Linux-x86_64.tar.gz
+            dist/ShibaDog-Linux-arm64.deb
+            dist/ShibaDog-Linux-arm64.tar.gz
