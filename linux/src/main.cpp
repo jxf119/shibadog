@@ -521,28 +521,39 @@ static void openUrlInBrowser(const std::string& url) {
     }
 }
 
-static GdkPixbuf* createCatTrayPixbuf() {
+static GdkPixbuf* createTrayPixbuf() {
     constexpr int sz = 32;
     cairo_surface_t* surf = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, sz, sz);
     cairo_t* cr = cairo_create(surf);
     cairo_set_operator(cr, CAIRO_OPERATOR_CLEAR);
     cairo_paint(cr);
     cairo_set_operator(cr, CAIRO_OPERATOR_OVER);
+    auto disc = [&](double cx, double cy, double rx, double ry) {
+        cairo_save(cr); cairo_translate(cr, cx, cy); cairo_scale(cr, rx, ry);
+        cairo_arc(cr, 0, 0, 1.0, 0, 6.2832);
+        cairo_restore(cr); cairo_fill(cr);
+    };
 
-    // Matte black cat head silhouette
-    cairo_set_source_rgba(cr, 0.085, 0.085, 0.10, 1.0);
-    cairo_move_to(cr, 4, 15); cairo_line_to(cr, 6, 3); cairo_line_to(cr, 14, 11); cairo_close_path(cr); cairo_fill(cr);
-    cairo_move_to(cr, 28, 15); cairo_line_to(cr, 26, 3); cairo_line_to(cr, 18, 11); cairo_close_path(cr); cairo_fill(cr);
-    cairo_save(cr); cairo_translate(cr, 16, 18.5); cairo_scale(cr, 12.0, 10.5); cairo_arc(cr, 0, 0, 1.0, 0, 6.2832); cairo_restore(cr); cairo_fill(cr);
-
-    // Chartreuse glowing eyes
-    cairo_set_source_rgba(cr, 0.79, 0.95, 0.25, 1.0);
-    cairo_save(cr); cairo_translate(cr, 11.5, 17.2); cairo_scale(cr, 3.0, 2.6); cairo_arc(cr, 0, 0, 1.0, 0, 6.2832); cairo_restore(cr); cairo_fill(cr);
-    cairo_save(cr); cairo_translate(cr, 20.5, 17.2); cairo_scale(cr, 3.0, 2.6); cairo_arc(cr, 0, 0, 1.0, 0, 6.2832); cairo_restore(cr); cairo_fill(cr);
-
-    cairo_set_source_rgba(cr, 0.08, 0.08, 0.10, 1.0);
-    cairo_save(cr); cairo_translate(cr, 11.5, 17.2); cairo_scale(cr, 0.9, 1.9); cairo_arc(cr, 0, 0, 1.0, 0, 6.2832); cairo_restore(cr); cairo_fill(cr);
-    cairo_save(cr); cairo_translate(cr, 20.5, 17.2); cairo_scale(cr, 0.9, 1.9); cairo_arc(cr, 0, 0, 1.0, 0, 6.2832); cairo_restore(cr); cairo_fill(cr);
+    // Shiba head in the app colors: ears first, the head disc covers their bases.
+    cairo_set_source_rgba(cr, 0.878, 0.584, 0.290, 1.0); // #E0954A
+    cairo_move_to(cr, 5, 16); cairo_line_to(cr, 7, 4); cairo_line_to(cr, 14, 11); cairo_close_path(cr); cairo_fill(cr);
+    cairo_move_to(cr, 27, 16); cairo_line_to(cr, 25, 4); cairo_line_to(cr, 18, 11); cairo_close_path(cr); cairo_fill(cr);
+    disc(16, 18.5, 12.0, 10.5);
+    // Urajiro muzzle and the two bean brows
+    cairo_set_source_rgba(cr, 0.984, 0.957, 0.902, 1.0); // #FBF4E6
+    disc(16, 23.0, 6.4, 3.8);
+    disc(11.4, 13.6, 1.6, 1.1);
+    disc(20.6, 13.6, 1.6, 1.1);
+    // Eyes
+    cairo_set_source_rgba(cr, 0.231, 0.141, 0.086, 1.0); // #3B2416
+    disc(11.5, 17.6, 1.8, 1.7);
+    disc(20.5, 17.6, 1.8, 1.7);
+    cairo_set_source_rgba(cr, 1.0, 1.0, 1.0, 1.0);
+    disc(10.9, 17.0, 0.6, 0.6);
+    disc(19.9, 17.0, 0.6, 0.6);
+    // Nose
+    cairo_set_source_rgba(cr, 0.122, 0.098, 0.082, 1.0); // #1F1915
+    disc(16, 21.6, 1.3, 1.0);
 
     GdkPixbuf* pb = gdk_pixbuf_get_from_surface(surf, 0, 0, sz, sz);
     cairo_destroy(cr);
@@ -2813,7 +2824,7 @@ int main(int argc, char** argv) {
 
     // System tray icon (works cleanly on 统信 UOS, Deepin, KDE, XFCE, MATE!)
     G_GNUC_BEGIN_IGNORE_DEPRECATIONS
-    if (GdkPixbuf* pb = createCatTrayPixbuf()) {
+    if (GdkPixbuf* pb = createTrayPixbuf()) {
         app.trayIcon = gtk_status_icon_new_from_pixbuf(pb);
         gtk_status_icon_set_tooltip_text(app.trayIcon, "ShibaDog 柴犬桌宠 (右键设置)");
         g_signal_connect(app.trayIcon, "popup-menu", G_CALLBACK(+[](GtkStatusIcon*, guint, guint, gpointer) {
