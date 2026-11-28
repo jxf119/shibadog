@@ -1,5 +1,10 @@
 # `.kurocat` 皮肤格式 · formatVersion 1 / 2
 
+> **ShibaDog 说明**：本仓库的皮肤文件扩展名是 `.shibadog`，内容与 `.kurocat` 完全相同，旧的 `.kurocat` 皮肤仍可导入。
+> ShibaDog 新增 `renderStyle: "shiba"`：沿用标准骨架，换成柴犬的脸（白色口鼻与脸颊、豆豆眉、深色小圆眼、黑鼻头）和卷尾。
+> 该造型下 `palette.pointsMid` 表示豆豆眉的颜色（未设置时与 `palette.belly` 相同）。目前只有 Linux 端支持，
+> 其他端导入后会按普通小猫绘制。示例：`skins/shiba-red.shibadog`、`skins/shiba-black.shibadog`。
+
 KuroCat 的猫是**实时绘制的矢量**（头会转、爪子会去够键盘、眼睛会眨），所以皮肤不是贴图，而是一份**数据**：
 部位颜色 + 曲线分区 + 矢量花纹 + 体型参数 + 跟随部位的贴纸。三端（macOS / Windows / Linux）用同一份
 数据、各自的原生渲染器画出来；皮肤工坊网页（M1）产出的也正是这个格式。
@@ -33,7 +38,7 @@ KuroCat 的猫是**实时绘制的矢量**（头会转、爪子会去够键盘�
 | `idleLegs` | `"legs"` \| `"chest"` |  | 坐着时两条前腿的画法：`"legs"`（缺省）用 `palette.legs` 从肩膀往下渐显；`"chest"` 保持胸口颜色、只画爪子和腿缝线（四款内置毛色和模板用它） |
 | `decorations` | 数组 |  | 贴纸（PNG），≤ 8 个，见 §7 |
 | `partGradients` | 对象 |  | 按部位的渐变底色，键为 `body` / `head` / `tail` / `leftArm` / `rightArm` / `hindLeg`，值为 `{ "from": "#…", "to": "#…", "angle": 0, "stop": 0.5 }`（`from`/`to` 也可写 `start`/`end`；`angle` −360…360 度；`stop` 0.1…0.9 是中点位置） |
-| `renderStyle` | 字符串 |  | 整只猫换成特殊造型：`"douni"`（小豆泥）、`"dazed"`（呆猫）、`"beagle"`（比格）；其他值按普通小猫画。网页另有 `"damiao"`、`"naimi"` 两种，**桌宠还不支持**，导入后显示成普通小猫 |
+| `renderStyle` | 字符串 |  | 整只猫换成特殊造型：`"douni"`（小豆泥）、`"dazed"`（呆猫）、`"beagle"`（比格）、`"shiba"`（ShibaDog 柴犬，仅 Linux 端）；其他值按普通小猫画。网页另有 `"damiao"`、`"naimi"` 两种，**桌宠还不支持**，导入后显示成普通小猫 |
 | `typingStyle` | 字符串 |  | 打字动作：`"douni"` 为小豆泥式拍键盘，缺省为普通 |
 | `preview` | 字符串 |  | base64 PNG 预览图（≤ 512 KB），给网页/图库用，桌宠本身不显示 |
 

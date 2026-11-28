@@ -4,6 +4,33 @@
 > 每次完成功能改动、Bug 修复或版本发布后，必须同步更新本文档对应条目。
 
 最后更新：2026-11-27（当前最新线上版本：`v1.5.4`）
+ShibaDog fork：2026-11-28，当前版本 `v0.1.0`（未发布），见第〇节。
+
+---
+
+## 〇、ShibaDog fork 说明（2026-11-28）
+
+本仓库自 KuroCat `v1.5.4` 之后的 `102a086` fork 而来，产品名 ShibaDog，当前版本 `v0.1.0`（未发布）。
+
+**本次落地（仅 Linux 端）**
+
+- 新增 `renderStyle: "shiba"`：柴犬脸（白色口鼻与脸颊、豆豆眉、深色小圆眼、黑鼻头；捕猎大眼、闭眼、眯眼、睡觉各状态）与卷尾（随 `tailPhase` 摇摆，尾巴打字与趴卧时并回原曲线）。实现在 `linux/src/CatRenderer.hpp` 的 `drawShibaHeadFeatures` / `drawShibaEye` / `shibaTailCurve`。
+- 新增内置皮肤 `CatCoatTheme::ShibaRed`（赤柴，默认）与 `ShibaBlack`（黑柴）；四款猫皮肤仍编译在内，但不再出现在选择列表里。
+- 皮肤文件扩展名改为 `.shibadog`（内容同 `.kurocat`，旧文件仍可导入）；导入目录 `~/.local/share/shibadog/skins`，配置目录 `~/.config/shibadog`。
+- 移除应用内更新器（上游会请求 kurocat-download 的 `version.json` 并下载替换程序），「获取更新」改为打开 GitHub Releases；移除皮肤工坊入口与官方主页链接。
+- 回归测试：`scripts/check-shiba-linux.sh`（76 帧金样哈希）。上游的 80 个猫渲染文件与干净 HEAD 逐字节一致（2026-11-28 实测，Ubuntu 26.04 宿主机 + Debian 10 容器）。
+
+**待办**
+
+| 优先级 | 事项 | 说明 |
+|---|---|---|
+| **P0** | 柴犬造型移植到 `windows/src/` 与 `Sources/` | 两端仍是 KuroCat 原样代码；完成前不发布 Windows / macOS 安装包 |
+| **P0** | Windows / macOS 端改名与停用更新器 | 版本号 5 处同步规则（铁律 4）仍然适用 |
+| **P1** | 伸懒腰、舔爪 两个行为 | 上游没有；需在物理层加状态并在三端渲染 |
+| **P1** | 柴犬造型下 `updateTailHover` 仍按猫尾巴曲线判定悬停 | 悬停位置与可见的卷尾不一致 |
+| **P1** | 柴犬脸没有 💢 生气符号和眩晕螺旋眼 | 猫脸有，柴犬脸暂无 |
+| **P2** | 仓库内 KuroCat 网站与工坊文件（`homepage/`、`mcp/`、`assets/`、`skins/*.kurocat` 模板等） | 与 ShibaDog 无关，待决定删除或归档 |
+| **P2** | 应用内更新 | 现在跳转 GitHub Releases；国内直链与自动更新待官网落地页上线后再做 |
 
 ---
 
@@ -53,6 +80,10 @@
 ---
 
 ## 三、历史版本更新与 Bug 修复全量记录
+
+### `v0.1.0`（2026-11-28 · ShibaDog 首个开发版本，未发布）
+
+- fork 自 KuroCat v1.5.4；柴犬造型与赤柴 / 黑柴皮肤（Linux 端）；改名 ShibaDog；移除应用内更新器与皮肤工坊入口。详见第〇节。
 
 ### `v1.5.4`（2026-11-27 · 当前线上最新）
 - **交互优化**：拖拽时**点击处即平滑对齐小猫后颈**（三端同步新增 `scruffPinchCanvasPoint`，按住拖拽时窗口平滑将后颈滑到光标处，惯性取纯鼠标位移，轻点/双击不跳动）。
