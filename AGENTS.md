@@ -62,8 +62,11 @@ ShibaDog 是 KuroCat（MIT）的柴犬版 fork，**当前 `main` 上只有 Linux
 **注意**：`scripts/check-shiba-linux.sh` / `scripts/check-skins-linux.sh` 需要 Debian 10 环境（Cairo 1.16 + git 历史），
 按本规则应在虚拟机服务器上用容器跑，不要在本机起 Docker。具体服务器地址见下条。
 
-- 指定服务器：<!-- TODO: 待用户确认主机名 -->
-- 登录方式：`ssh <host>`（见 `~/.ssh/config`），凭据不入文档。
+- 指定服务器：`root@192.168.10.217`（主机名 `shibadog-server-arm64`）。
+- 登录方式：`ssh root@192.168.10.217`，已配好免密（公钥 `~/.ssh/id_ed25519`）。**凭据不入文档、不入代码、不进 `.planning/`**。
+- 现状（2026-11-29 实测）：aarch64 / Ubuntu 24.04 / 8 核 / 15.9 GiB 内存 / 2 TB 磁盘；**未装 Docker**，也没有 amd64 的 binfmt 注册。
+  所以「Debian 10 + glibc 2.28 + Cairo 1.16」的 amd64 发布构建，在装好 `docker.io` + `qemu-user-static` binfmt **之前跑不了** —— 先补环境，别直接照抄 CI 命令当本地等价。
+- 本机是 aarch64，没有 x86_64 的 mingw-w64 包，**Windows 端交叉编译仍留在开发主机上做**（单编译单元，属上面允许的轻量任务）。
 
 ## 仓库结构与构建
 
