@@ -112,7 +112,11 @@ struct CatSettings {
         // retires a legacy 0-3 (cat) value, which the menus can no longer show or escape.
         coatTheme        = (CatCoatTheme)std::clamp((int)readDword(L"CoatTheme", (DWORD)CatCoatTheme::ShibaRed), (int)CatCoatTheme::ShibaRed, 5);
         keyboardTheme    = (KeyboardTheme)std::clamp((int)readDword(L"KeyboardTheme", 0), 0, 2);
-        eyeTheme         = (EyeColorTheme)std::clamp((int)readDword(L"EyeTheme", 0), 0, (int)EyeColorTheme::OliveGold);
+        eyeTheme         = (EyeColorTheme)std::clamp((int)readDword(L"EyeTheme", (DWORD)EyeColorTheme::WarmAmber), 0, (int)EyeColorTheme::OliveGold);
+        // Cat-era eye colours and olive gold are no longer offered; map a stored one to the shiba default.
+        if (eyeTheme == EyeColorTheme::NeonChartreuse || eyeTheme == EyeColorTheme::SiameseBlue ||
+            eyeTheme == EyeColorTheme::ReferenceHazel || eyeTheme == EyeColorTheme::OliveGold)
+            eyeTheme = EyeColorTheme::WarmAmber;
         overrideSkinIris = readDword(L"OverrideSkinIris", 0) != 0;
         {
             wchar_t buf[32] = {0};

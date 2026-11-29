@@ -10,7 +10,7 @@ ShibaDog：2026-11-28 起为独立仓库（基于 KuroCat `v1.5.4`），当前�
 
 ## 〇、ShibaDog 说明（独立仓库，2026-11-28）
 
-本仓库是独立仓库（不再是 GitHub fork）：`main` 的第一个提交是 KuroCat `v1.5.4` 之后 `102a086` 的原样导入，之后是 ShibaDog 自己的提交；上游完整历史和尚未移植的 Windows / macOS 代码保存在参考分支 `kurocat-v1.5.4`。产品名 ShibaDog，当前版本 `v0.1.0`（未发布）。
+本仓库是独立仓库（不再是 GitHub fork）：`main` 的第一个提交是 KuroCat `v1.5.4` 之后 `102a086` 的原样导入，之后是 ShibaDog 自己的提交；上游完整历史和尚未移植的 Windows / macOS 代码保存在参考分支 `kurocat-v1.5.4`。产品名 ShibaDog，当前版本 `v1.0.0`（未发布）。
 
 **本次落地（仅 Linux 端）**
 
@@ -88,6 +88,30 @@ ShibaDog：2026-11-28 起为独立仓库（基于 KuroCat `v1.5.4`），当前�
 ---
 
 ## 三、历史版本更新与 Bug 修复全量记录
+
+### `v1.0.0`（2026-11-29 · 首个可交付版本，未发布）
+
+用户真机（Windows）试跑反馈后的跨端收口。版本号从 KuroCat 遗留的 `1.5.4` 改为 `1.0.0`，`linux` 端从 `0.1.0` 一并对齐——三端同号。Windows / Linux 本轮已落地，macOS 源码不在 `main` 上，同步清单见本节末。
+
+- **右键菜单文案「摸猫」→「撸狗」**：Windows 的统计行 `摸猫 N 次` 改为 `撸狗 N 次`；Linux 同一行原本叫 `摸柴犬 N 次`，一并统一为 `撸狗 N 次`。
+- **瞳色列表收口为三项**：`琥珀金瞳` / `冰晶浅蓝` / `柔和琥珀`。猫时代的三色（霓虹黄绿 `NeonChartreuse`、暹罗蓝 `SiameseBlue`、金榛 `ReferenceHazel`）以及 Windows 独有的 `OliveGold`（橄榄金）都不再出现在下拉里。三端必须给出**同一份三项列表**，这是本条的唯一标准。
+  - 枚举值全部保留：`CatRenderer` 的换毛处理器仍在按名字引用它们。
+  - 下拉改为**按表索引**而不是把选中项直接转成 `EyeColorTheme`：删掉前两项后如果仍按枚举强转，「冰晶浅蓝」会选成「暹罗蓝」。
+  - 旧配置里存着猫时代的值或 `OliveGold` 时，读取即归一到 `WarmAmber`，否则会出现「下拉显示琥珀金瞳、画面却是别的颜色」。
+- **互动复选框文案**：`摸猫互动与咕噜特效` → `撸狗互动与摇尾特效`（EN `Petting & Purr Sparkles` → `Petting & Tail Wag`）；状态行 `摸猫 N 次` → `撸狗 N 次`。
+- **版本号三端同号 `1.0.0`**：`windows/src/main.cpp`、`windows/resource.rc`（`FILEVERSION` / `PRODUCTVERSION` / `FileVersion` / `ProductVersion` 四处）、`windows/app.manifest`、`linux/src/main.cpp`。
+- **版权声明保留**：`LegalCopyright` 仍为 `Copyright (c) 2026 chanke17 (MIT License)`，经用户确认不改。
+- **单实例接管的版本比较有个坑**：`--takeover` 之外的接管条件是 `runningVersion < myVersion`（`versionToNumber`，`1.5.4 → 154`、`1.0.0 → 100`）。机器上如果还挂着旧 `1.5.4`，启动 `1.0.0` 会判定自己更旧，只唤出旧实例然后退出，看起来像「新版没启动」。已在交付包 README 写明：先从托盘退出旧版，或运行 `ShibaDog.exe --takeover`。
+
+**待 macOS 同步（Phase 4 取回 `kurocat-v1.5.4` 分支代码时一次性做完）**
+
+macOS 的 Swift 源码不在 `main` 上，本轮无法同步修改；取回后须逐条对照：
+
+1. `Sources/` 里的右键菜单项「摸猫」改为「撸狗」（对应 Swift 的 `NSMenuItem` 标签）。
+2. 瞳色下拉删到只剩 `琥珀金瞳 / 冰晶浅蓝 / 柔和琥珀` 三项，索引走同一份表；`CatSettings` 读取旧值时把猫时代三色归一到 `WarmAmber`（Windows 独有的 `OliveGold` 同样归一，若该端也定义了这个值）。
+3. 互动复选框文案改为「撸狗互动与摇尾特效」，宠物计数行改为「撸狗」。
+4. 版本号 `Resources/Info.plist` + Swift 版本常量改为 `1.0.0`。
+5. 保留 `Resources/Info.plist` 里的 `Copyright (c) 2026 chanke17 (MIT License)`。
 
 ### `v0.1.0`（2026-11-28 · ShibaDog 首个开发版本，未发布）
 

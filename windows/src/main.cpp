@@ -50,8 +50,20 @@ using std::max;
 
 namespace {
 
-constexpr const wchar_t* APP_VERSION = L"1.5.4";
+constexpr const wchar_t* APP_VERSION = L"1.0.0";
 constexpr const wchar_t* VERSION_PROP = L"ShibaDogVersion"; // set on the tray owner window so newer builds can take over older ones
+
+// The three cat-era eye colours (neon chartreuse, Siamese ice blue, golden hazel) are no longer
+// offered, and neither is olive gold: Linux has no olive-gold eye, and this list must be the same
+// on every port. The enum keeps them because the coat-change handlers still name them, so the combo
+// indexes this table instead of casting the selection straight to EyeColorTheme.
+struct EyeChoice { EyeColorTheme theme; const wchar_t* zh; const wchar_t* en; };
+constexpr EyeChoice kEyeChoices[] = {
+    { EyeColorTheme::WarmAmber, L"琥珀金瞳", L"Warm Amber" },
+    { EyeColorTheme::IceCyan,   L"冰晶浅蓝", L"Ice Cyan"   },
+    { EyeColorTheme::SoftAmber, L"柔和琥珀", L"Soft Amber" },
+};
+constexpr int kEyeChoiceCount = (int)(sizeof(kEyeChoices) / sizeof(kEyeChoices[0]));
 constexpr const wchar_t* TRAY_OWNER_CLASS = L"ShibaDogTrayOwnerClass";
 constexpr const wchar_t* OVERLAY_CLASS = L"ShibaDogOverlayWindowClass";
 constexpr double FRAME_INTERVAL = 1.0 / 60.0;
@@ -2019,17 +2031,12 @@ void rebuildCombosAndSync(AppState& app) {
     HWND eyeCb = GetDlgItem(hwnd, ID_EYE_COMBO);
     if (eyeCb) {
         SendMessageW(eyeCb, CB_RESETCONTENT, 0, 0);
-        const wchar_t* eyes[7] = {
-            tr(L"\u8367\u5149\u9EC4\u7EFF", L"Neon Chartreuse"),
-            tr(L"\u66B9\u7F57\u5B9D\u77F3\u84DD", L"Siamese Ice Blue"),
-            tr(L"\u7425\u73C0\u91D1\u77B3", L"Warm Amber"),
-            tr(L"\u51B0\u6676\u6D45\u84DD", L"Ice Cyan"),
-            tr(L"\u67D4\u548C\u7425\u73C0", L"Soft Amber"),
-            tr(L"\u6DE1\u91D1\u9752\u7EFF", L"Golden Hazel"),
-            tr(L"\u6A44\u6984\u91D1", L"Olive Gold")
-        };
-        for (int i = 0; i < 7; ++i) SendMessageW(eyeCb, CB_ADDSTRING, 0, (LPARAM)eyes[i]);
-        SendMessageW(eyeCb, CB_SETCURSEL, (WPARAM)(int)app.settings.eyeTheme, 0);
+        int eyeSel = 0;   // a legacy cat-era value falls back to Warm Amber
+        for (int i = 0; i < kEyeChoiceCount; ++i) {
+            SendMessageW(eyeCb, CB_ADDSTRING, 0, (LPARAM)(en ? kEyeChoices[i].en : kEyeChoices[i].zh));
+            if (kEyeChoices[i].theme == app.settings.eyeTheme) eyeSel = i;
+        }
+        SendMessageW(eyeCb, CB_SETCURSEL, (WPARAM)eyeSel, 0);
     }
 
     // Keyboard combo (3 built-in + imported)
@@ -2482,9 +2489,9 @@ LRESULT CALLBACK settingsWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPar
                     app->settings.saveToRegistry();
                     refreshDressingRoom(*app);
                     refreshSettingsWindow(*app);
-                } else if (id == ID_EYE_COMBO && sel <= (int)EyeColorTheme::OliveGold) {
+                } else if (id == ID_EYE_COMBO && sel < kEyeChoiceCount) {
                     app->settings.overrideSkinIris = true;
-                    app->settings.eyeTheme = (EyeColorTheme)sel;
+                    app->settings.eyeTheme = kEyeChoices[sel].theme;
                     app->settings.saveToRegistry();
                 } else if (id == ID_KB_COMBO) {
                     if (sel < 3) {
@@ -2828,7 +2835,7 @@ void showSettingsWindow(AppState& app) {
         addTabCtrl(1, L"BUTTON", tr(L"\u6253\u5B57\u8FC7\u5FEB\u751F\u6C14\u8868\u60C5", L"Angry on Fast Typing"), BS_AUTOCHECKBOX | WS_TABSTOP, xR, y, 216, 22, ID_CHK_ANGER);
         y += dy;
 
-        addTabCtrl(1, L"BUTTON", tr(L"\u6478\u732B\u4E92\u52A8\u4E0E\u5495\u565C\u7279\u6548", L"Petting & Purr Sparkles"), BS_AUTOCHECKBOX | WS_TABSTOP, xL, y, 220, 22, ID_CHK_PET);
+        addTabCtrl(1, L"BUTTON", tr(L"\u64B8\u72D7\u4E92\u52A8\u4E0E\u6447\u5C3E\u7279\u6548", L"Petting & Tail Wag"), BS_AUTOCHECKBOX | WS_TABSTOP, xL, y, 220, 22, ID_CHK_PET);
         addTabCtrl(1, L"BUTTON", tr(L"\u663E\u793A\u6309\u952E\u6C14\u6CE1", L"Show Key Badges"), BS_AUTOCHECKBOX | WS_TABSTOP, xR, y, 216, 22, ID_CHK_BADGES);
         y += dy;
 
@@ -2927,7 +2934,7 @@ void showContextMenu(AppState& app, POINT screenPt) {
             + L"  \u00B7  Pets " + std::to_wstring(app.physics.totalPetSessions))
         : (L"\u4ECA\u65E5\u51FB\u952E " + std::to_wstring(app.input.totalKeystrokesToday)
             + L"  \u00B7  KPM " + std::to_wstring(app.input.currentKPM())
-            + L"  \u00B7  \u6478\u732B " + std::to_wstring(app.physics.totalPetSessions) + L" \u6B21");
+            + L"  \u00B7  \u64B8\u72D7 " + std::to_wstring(app.physics.totalPetSessions) + L" \u6B21");
     AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, stats.c_str());
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
 

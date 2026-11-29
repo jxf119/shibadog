@@ -37,7 +37,7 @@ docker run --rm -v "$PWD":/w -w /w debian:buster bash -euo pipefail -c '
   apt-get -o Acquire::Check-Valid-Until=false update -qq
   DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
     g++ pkg-config libgtk-3-dev libcairo2-dev libx11-dev libxi-dev dpkg-dev binutils
-  cd linux && ./build.sh && ./build_deb.sh 0.1.0'
+  cd linux && ./build.sh && ./build_deb.sh 1.0.0'
 ```
 
 Ubuntu 22.04 及更新系统上装好 `libgtk-3-dev libxi-dev` 后直接 `cd linux && ./build.sh` 也能编，但产物需要更新的 glibc，不能拿去给 UOS 或麒麟用。

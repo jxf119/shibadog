@@ -125,7 +125,12 @@ struct CatSettings {
                 // 0-3 (cat) value, which the UI can no longer show or switch away from.
                 else if (k == "coatTheme") coatTheme = (CatCoatTheme)std::clamp(std::stoi(v), 4, 5);
                 else if (k == "keyboardTheme") keyboardTheme = (KeyboardTheme)std::clamp(std::stoi(v), 0, 2);
-                else if (k == "eyeTheme") eyeTheme = (EyeColorTheme)std::clamp(std::stoi(v), 0, 5);
+                // Cat-era eye colours (0, 1, 5) are no longer offered; fall back to the shiba default.
+                else if (k == "eyeTheme") {
+                    eyeTheme = (EyeColorTheme)std::clamp(std::stoi(v), 0, 5);
+                    if (eyeTheme == EyeColorTheme::NeonChartreuse || eyeTheme == EyeColorTheme::SiameseBlue ||
+                        eyeTheme == EyeColorTheme::ReferenceHazel) eyeTheme = EyeColorTheme::WarmAmber;
+                }
                 else if (k == "overrideSkinIris") overrideSkinIris = (std::stoi(v) != 0);
                 else if (k == "customSkin") customSkin = v.size() == 16 && v.find_first_not_of("0123456789abcdef") == std::string::npos ? v : "";
                 else if (k == "customKeyboard") customKeyboard = v.size() == 16 && v.find_first_not_of("0123456789abcdef") == std::string::npos ? v : "";

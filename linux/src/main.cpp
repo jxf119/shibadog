@@ -35,13 +35,23 @@
 #include <fcntl.h>
 #include <glib-unix.h>
 
-#define SHIBADOG_VERSION_STR "0.1.0"
+#define SHIBADOG_VERSION_STR "1.0.0"
 static constexpr const char* APP_VERSION = SHIBADOG_VERSION_STR;
 // Other ShibaDog builds scan installed binaries for this marker (see readBinaryVersion) to find the
 // newest copy WITHOUT executing it. Always derived from SHIBADOG_VERSION_STR.
 __attribute__((used)) static const char kVersionMarker[] = "SHIBADOG_VERSION=" SHIBADOG_VERSION_STR;
 // ShibaDog has no in-app updater: new versions are published on GitHub Releases.
 static constexpr const char* RELEASES_URL = "https://github.com/jxf119/shibadog/releases";
+// Cat-era eye colours are no longer offered. The enum keeps them because the coat handlers still
+// name them, so the combo indexes this table instead of casting the selection to EyeColorTheme.
+static const EyeColorTheme kEyeChoiceTheme[] = {
+    EyeColorTheme::WarmAmber, EyeColorTheme::IceCyan, EyeColorTheme::SoftAmber,
+};
+static int eyeChoiceIndex(EyeColorTheme t) {
+    for (int i = 0; i < (int)(sizeof(kEyeChoiceTheme) / sizeof(kEyeChoiceTheme[0])); ++i)
+        if (kEyeChoiceTheme[i] == t) return i;
+    return 0;   // a legacy cat-era value falls back to Warm Amber
+}
 
 struct LinuxApp {
     GtkWidget* window = nullptr;
@@ -1178,7 +1188,7 @@ static void refreshSettingsWindow(LinuxApp& app) {
     }
 
     if (app.setEyeCombo) {
-        gtk_combo_box_set_active(GTK_COMBO_BOX(app.setEyeCombo), (int)app.settings.eyeTheme);
+        gtk_combo_box_set_active(GTK_COMBO_BOX(app.setEyeCombo), eyeChoiceIndex(app.settings.eyeTheme));
     }
 
     if (app.setKbCombo) {
@@ -1476,18 +1486,15 @@ static void showSettingsWindow() {
         gtk_grid_attach(GTK_GRID(g), leftLabel(tr("瞳色切换", "Eye Color")), 0, r, 1, 1);
         app.setEyeCombo = gtk_combo_box_text_new();
         gtk_widget_set_hexpand(app.setEyeCombo, TRUE);
-        gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(app.setEyeCombo), tr("经典荧光黄绿", "Neon Chartreuse"));
-        gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(app.setEyeCombo), tr("暹罗宝石蓝", "Siamese Ice Blue"));
         gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(app.setEyeCombo), tr("琥珀金瞳", "Warm Amber"));
         gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(app.setEyeCombo), tr("冰晶浅蓝", "Ice Cyan"));
         gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(app.setEyeCombo), tr("柔和琥珀", "Soft Amber"));
-        gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(app.setEyeCombo), tr("淡金青绿", "Golden Hazel"));
         g_signal_connect(app.setEyeCombo, "changed", G_CALLBACK(+[](GtkComboBox* cb, gpointer) {
             if (g_app->settingsUpdating) return;
             int idx = gtk_combo_box_get_active(cb);
-            if (idx >= 0 && idx <= 5) {
+            if (idx >= 0 && idx < (int)(sizeof(kEyeChoiceTheme) / sizeof(kEyeChoiceTheme[0]))) {
                 g_app->settings.overrideSkinIris = true;
-                g_app->settings.eyeTheme = (EyeColorTheme)idx;
+                g_app->settings.eyeTheme = kEyeChoiceTheme[idx];
                 g_app->settings.save();
                 if (g_app->drawArea) gtk_widget_queue_draw(g_app->drawArea);
             }
@@ -1634,7 +1641,7 @@ static void showSettingsWindow() {
         gtk_grid_attach(GTK_GRID(g), app.setDragAnimChk, 0, r, 1, 1);
         gtk_grid_attach(GTK_GRID(g), app.setAngerChk, 1, r++, 2, 1);
 
-        app.setPetChk = gtk_check_button_new_with_label(tr("摸柴犬互动与咕噜特效", "Petting & Purr Sparkles"));
+        app.setPetChk = gtk_check_button_new_with_label(tr("撸狗互动与摇尾特效", "Petting & Tail Wag"));
         g_signal_connect(app.setPetChk, "toggled", G_CALLBACK(+[](GtkToggleButton* b, gpointer) {
             if (g_app->settingsUpdating) return;
             g_app->settings.petInteraction = gtk_toggle_button_get_active(b);
@@ -1885,7 +1892,7 @@ static void showPopupMenu(LinuxApp& app, GdkEventButton* evt) {
             + "  ·  Pets " + std::to_string(app.physics.totalPetSessions))
         : ("今日击键 " + std::to_string(app.input.totalKeystrokesToday)
             + "  ·  KPM " + std::to_string(app.input.currentKPM())
-            + "  ·  摸柴犬 " + std::to_string(app.physics.totalPetSessions) + " 次"));
+            + "  ·  撸狗 " + std::to_string(app.physics.totalPetSessions) + " 次"));
     addSep();
 
     addAction(app.isVisible ? tr("隐藏桌宠", "Hide Pet") : tr("显示桌宠", "Show Pet"), G_CALLBACK(+[](GtkMenuItem*, gpointer) {
