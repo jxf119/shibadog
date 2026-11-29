@@ -635,8 +635,12 @@ private:
     static bool isSiamese(const SkinSpec& skin)      { return isBuiltInCoat(skin, "builtin:1"); }
     static bool isShorthair(const SkinSpec& skin)    { return isBuiltInCoat(skin, "builtin:2"); }
     static bool isOrangeWhite(const SkinSpec& skin)  { return isBuiltInCoat(skin, "builtin:3"); }
-    static bool isDazed(const SkinSpec& skin)        { return skin.renderStyle == SkinRenderStyle::Dazed || isBuiltInCoat(skin, "builtin:4"); }
-    static bool isTabby(const SkinSpec& skin)        { return isBuiltInCoat(skin, "builtin:5"); }
+    // The 4th built-in skin is now the red shiba, so never classify it as a dazed cat by id; only an
+    // explicit renderStyle decides. Do not re-add an id check here or the whole shiba face turns dazed.
+    static bool isDazed(const SkinSpec& skin)        { return skin.renderStyle == SkinRenderStyle::Dazed; }
+    // The 5th built-in skin is now the black shiba. Without this exclusion it stays "tabby" forever and
+    // drawTail() returns early, dropping the curled shiba tail (and tabby ears/body/lids with it).
+    static bool isTabby(const SkinSpec& skin)        { return isBuiltInCoat(skin, "builtin:5") && skin.renderStyle != SkinRenderStyle::Shiba; }
     static bool isPatternedBuiltIn(const SkinSpec& skin) { return isShorthair(skin) || isOrangeWhite(skin); }
     static bool isClassicBlackRim(const SkinSpec& skin) {
         return skin.id == "builtin:0" || (!skin.colorpoint() && !skin.palette.outline.set && !skin.idleLegsTinted && skin.marks.empty() && skin.regions.empty() && skin.palette.body.luminance() < 0.12);
@@ -1030,6 +1034,24 @@ private:
         Gdiplus::PointF c1(p0.x + (2.0f / 3.0f) * (ctrl.x - p0.x), p0.y + (2.0f / 3.0f) * (ctrl.y - p0.y));
         Gdiplus::PointF c2(p2.x + (2.0f / 3.0f) * (ctrl.x - p2.x), p2.y + (2.0f / 3.0f) * (ctrl.y - p2.y));
         p.AddBezier(Gdiplus::PointF(p0.x, p0.y), c1, c2, Gdiplus::PointF(p2.x, p2.y));
+    }
+
+    // Closed Catmull-Rom spline expressed as cubic Beziers; point-for-point the Linux closedSmoothPath.
+    static void closedSmoothPath(Gdiplus::GraphicsPath& path, const std::vector<Pt>& p) {
+        const size_t n = p.size();
+        if (n < 3) return;
+        path.StartFigure();
+        for (size_t i = 0; i < n; ++i) {
+            const Pt& p0 = p[(i + n - 1) % n];
+            const Pt& p1 = p[i];
+            const Pt& p2 = p[(i + 1) % n];
+            const Pt& p3 = p[(i + 2) % n];
+            path.AddBezier(p1.x, p1.y,
+                           p1.x + (p2.x - p0.x) / 6.0f, p1.y + (p2.y - p0.y) / 6.0f,
+                           p2.x - (p3.x - p1.x) / 6.0f, p2.y - (p3.y - p1.y) / 6.0f,
+                           p2.x, p2.y);
+        }
+        path.CloseFigure();
     }
 
     static Pt projectHead3D(float x, float y, float z, float yawRad, float pitchRad) {
@@ -2391,6 +2413,40 @@ private:
         g.Restore(st);
     }
 
+    // MARK: - ShibaDog face (renderStyle "shiba")
+    // Task 1 slice: the urajiro muzzle/cheek mask and the bean brows. Eyes, nose, mouth and yawn are Task 2.
+    static void drawShibaHeadFeatures(Gdiplus::Graphics& g, const CatPhysics& physics, float yawRad, float pitchRad,
+                                      const SkinSpec& skin, float scruffStartle, float scruffWide) {
+        using namespace Gdiplus;
+        (void)physics; (void)scruffStartle; (void)scruffWide;
+        const SkinColor maskCol = skin.palette.belly.set ? skin.palette.belly : SkinColor::hex(0xFBF4E6);
+        // pointsMid doubles as the tan "bean" brow colour; unset means the same cream as the muzzle.
+        const SkinColor bean = skin.palette.pointsMid.set ? skin.palette.pointsMid : maskCol;
+        auto hp = [&](float x, float y) { return projectHead3D(x, y, 27.0f, yawRad, pitchRad); };
+
+        // Urajiro: white muzzle widening into both cheeks, ending just under the eyes.
+        static const float muzzle[][2] = {
+            {0, 0.6f}, {9, 0.9f}, {19, 1.8f}, {27, 4.6f}, {31, 10.5f}, {28.5f, 17.5f}, {21, 22.8f}, {10, 25.6f},
+            {0, 25.9f}, {-10, 25.6f}, {-21, 22.8f}, {-28.5f, 17.5f}, {-31, 10.5f}, {-27, 4.6f}, {-19, 1.8f}, {-9, 0.9f},
+        };
+        std::vector<Pt> maskPts;
+        for (const auto& pt : muzzle) maskPts.push_back(hp(pt[0], pt[1]));
+        GraphicsPath maskPath;
+        closedSmoothPath(maskPath, maskPts);
+        SolidBrush maskBrush(col(maskCol));
+        g.FillPath(&maskBrush, &maskPath);
+
+        for (float sign : {-1.0f, 1.0f}) {
+            Pt brow = hp(sign * 14.8f, -13.2f);
+            GraphicsState st = g.Save();
+            g.TranslateTransform(brow.x, brow.y);
+            g.RotateTransform(sign * -0.35f * RadToDeg);
+            SolidBrush beanBrush(col(bean));
+            g.FillEllipse(&beanBrush, -3.9f, -2.7f, 7.8f, 5.4f);
+            g.Restore(st);
+        }
+    }
+
     static void drawHeadFeatures(Gdiplus::Graphics& g, Pt center, const CatPhysics& physics, EyeColorTheme eyeTheme, const SkinSpec& skin,
                                  float scruffStartle = 0.0f, float scruffWide = 0.0f, bool overrideSkinIris = false) {
         using namespace Gdiplus;
@@ -2404,6 +2460,13 @@ private:
 
         if (isDazed(skin)) {
             drawDazedFace(g, physics, eyeTheme, yawRad, pitchRad, skin, scruffStartle, scruffWide);
+            g.Restore(st);
+            return;
+        }
+
+        // Shiba after Dazed (Linux order): an old skin that explicitly wrote renderStyle "dazed" must win.
+        if (skin.renderStyle == SkinRenderStyle::Shiba) {
+            drawShibaHeadFeatures(g, physics, yawRad, pitchRad, skin, scruffStartle, scruffWide);
             g.Restore(st);
             return;
         }
