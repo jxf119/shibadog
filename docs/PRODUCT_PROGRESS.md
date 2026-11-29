@@ -19,14 +19,14 @@ ShibaDog：2026-11-28 起为独立仓库（基于 KuroCat `v1.5.4`），当前�
 - 皮肤文件扩展名改为 `.shibadog`（内容同 `.kurocat`，旧文件仍可导入）；导入目录 `~/.local/share/shibadog/skins`，配置目录 `~/.config/shibadog`。
 - 移除应用内更新器（上游会请求 kurocat-download 的 `version.json` 并下载替换程序），「获取更新」改为打开 GitHub Releases；移除皮肤工坊入口与官方主页链接。
 - 回归测试：`scripts/check-shiba-linux.sh`（76 帧金样哈希）。上游的 80 个猫渲染文件与干净 HEAD 逐字节一致（2026-11-28 实测，Ubuntu 26.04 宿主机 + Debian 10 容器）。
-- 独立仓库（2026-11-28）：历史重建为「一次导入提交 + ShibaDog 提交」；`main` 移出 KuroCat 官网 / 工坊 / 演示图 / MCP 与未移植的 Windows / macOS 代码；CI 只构建 Linux amd64 / arm64；`linux/`、`shared/` 清理前后逐字节一致。
+- 独立仓库（2026-11-28）：历史重建为「一次导入提交 + ShibaDog 提交」；`main` 移出 KuroCat 官网 / 工坊 / 演示图 / MCP 与未移植的 Windows / macOS 代码；CI 分两个文件：`build.yml` 在打 `v*` 标签时构建 Linux amd64 / arm64 发布包，`windows.yml` 只挂 `workflow_dispatch` 手动触发、用 runner 自带的 MinGW 出 38 张渲染帧且不发版（本阶段从未运行）；`linux/`、`shared/` 清理前后逐字节一致。
 
 **待办**
 
 | 优先级 | 事项 | 说明 |
 |---|---|---|
-| **P0** | 柴犬造型移植到 Windows / macOS | 两端代码暂不在本仓库（KuroCat 原样，见参考分支 `kurocat-v1.5.4`），移植时先取回；完成前不发布 Windows / macOS 安装包 |
-| **P0** | Windows / macOS 端改名与停用更新器 | 版本号 5 处同步规则（铁律 4）仍然适用 |
+| **P0** | 柴犬造型移植到 Windows / macOS | Windows 端已移植（`windows/`，GDI+ 柴犬脸与卷尾，本机可交叉编译）；macOS 端代码仍只在参考分支 `kurocat-v1.5.4`，Phase 4 取回。两端完成前不发布对应安装包 |
+| **P0** | Windows / macOS 端改名与停用更新器 | Windows 端已完成（程序名与 `%APPDATA%\ShibaDog` 目录、更新器 / 工坊 / 官网入口均已删除）；macOS 端待 Phase 4。版本号 5 处同步规则（铁律 4）仍然适用 |
 | **P1** | 伸懒腰、舔爪 两个行为 | 上游没有；需在物理层加状态并在三端渲染 |
 | **P1** | 柴犬造型下 `updateTailHover` 仍按猫尾巴曲线判定悬停 | 悬停位置与可见的卷尾不一致 |
 | **P1** | 柴犬脸没有 💢 生气符号和眩晕螺旋眼 | 猫脸有，柴犬脸暂无 |
@@ -102,6 +102,8 @@ ShibaDog：2026-11-28 起为独立仓库（基于 KuroCat `v1.5.4`），当前�
 - **版本号三端同号 `1.0.0`**：`windows/src/main.cpp`、`windows/resource.rc`（`FILEVERSION` / `PRODUCTVERSION` / `FileVersion` / `ProductVersion` 四处）、`windows/app.manifest`、`linux/src/main.cpp`。
 - **版权声明保留**：`LegalCopyright` 仍为 `Copyright (c) 2026 chanke17 (MIT License)`，经用户确认不改。
 - **单实例接管的版本比较有个坑**：`--takeover` 之外的接管条件是 `runningVersion < myVersion`（`versionToNumber`，`1.5.4 → 154`、`1.0.0 → 100`）。机器上如果还挂着旧 `1.5.4`，启动 `1.0.0` 会判定自己更旧，只唤出旧实例然后退出，看起来像「新版没启动」。已在交付包 README 写明：先从托盘退出旧版，或运行 `ShibaDog.exe --takeover`。
+
+- **Windows 端移植（Phase 3）**：`windows/` 已能交叉编出 `ShibaDog.exe`（GDI+ 柴犬脸与卷尾、程序名与 `%APPDATA%\ShibaDog` 一次性迁移），离屏工装 `tests/windows-render/main.cpp` 出 19 姿态 × 赤柴 / 黑柴共 38 帧。金样哈希 `tests/windows-golden/golden.sha256` 与 WIN-05 八条真机 UAT 尚未完成——哈希只能来自真 Windows 上一次人工确认过的出图（D-03），本机没有 Windows 也不用 Wine（D-14）。Windows 的 CI job 写在 `.github/workflows/windows.yml`，只挂手动触发、本阶段从未运行（D-13）。未发版、未推送、版本号维持 `1.0.0`。
 
 **待 macOS 同步（Phase 4 取回 `kurocat-v1.5.4` 分支代码时一次性做完）**
 

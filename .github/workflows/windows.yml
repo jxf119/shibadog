@@ -1,0 +1,42 @@
+# ShibaDog — Windows offscreen render, manual trigger only.
+# D-13: this job is written and left idle. There is no push / pull_request / schedule trigger, so it
+# can never fire on its own and never touches the release path (that is build.yml, tags only).
+# Cross-machine `sha256sum -c` is deliberately NOT a blocking gate yet — the runner's GDI+ can differ
+# from the machine the golden was recorded on by a patch level, and a red CI over that would make the
+# baseline meaningless. Upgrade it to a gate after the first real run matches.
+name: ShibaDog Render (Windows, manual)
+
+on: workflow_dispatch
+
+permissions:
+  contents: read
+
+jobs:
+  render-windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build the offscreen renderer with the runner's MinGW-w64
+        shell: pwsh
+        run: |
+          # Nothing is installed here: both directories ship with the windows-latest image.
+          $env:PATH = "C:\mingw64\bin;C:\msys64\mingw64\bin;$env:PATH"
+          g++ -std=c++17 -O2 -DUNICODE -D_UNICODE -D_WIN32_WINNT=0x0601 `
+            tests/windows-render/main.cpp -o ShibaDogRender.exe `
+            -lshell32 -lole32 -lgdiplus
+
+      - name: Render 19 poses x 2 shiba coats
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path "$env:RUNNER_TEMP\frames" | Out-Null
+          .\ShibaDogRender.exe --render "$env:RUNNER_TEMP\frames"
+
+      - name: Upload the 38 frames
+        uses: actions/upload-artifact@v4
+        with:
+          name: ShibaDog-windows-frames
+          path: ${{ runner.temp }}\frames
+          retention-days: 7
