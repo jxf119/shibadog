@@ -51,6 +51,20 @@ ShibaDog 是 KuroCat（MIT）的柴犬版 fork，**当前 `main` 上只有 Linux
 > 与全局 `~/.config/opencode/AGENTS.md`「默认不预读台账/状态文档」的关系：本规则是窄例外，
 > **只读 `docs/skills-inventory.md` 这一份**；其余状态记录、台账、归档仍按全局规则不预读。
 
+## 规则：重负载任务不在开发主机上跑
+
+开发主机是 Ubuntu 192.168.10.200，内存留给日常开发。
+
+- 需要运行 Docker 容器（构建镜像、跑 CI 等价环境、Debian 10 发布构建）的任务，一律不在这台机器上起；
+- 任何会明显挤占开发主机内存的任务（多实例并行编译、虚拟机、K8s、数据库服务、内存压测）同样不在本地跑。
+
+统一放到指定的虚拟机服务器上执行。本地只做轻量的事：单次 `g++` 编译单编译单元、跑 `scripts/check-*.sh`、读写文件。
+**注意**：`scripts/check-shiba-linux.sh` / `scripts/check-skins-linux.sh` 需要 Debian 10 环境（Cairo 1.16 + git 历史），
+按本规则应在虚拟机服务器上用容器跑，不要在本机起 Docker。具体服务器地址见下条。
+
+- 指定服务器：<!-- TODO: 待用户确认主机名 -->
+- 登录方式：`ssh <host>`（见 `~/.ssh/config`），凭据不入文档。
+
 ## 仓库结构与构建
 
 - **没有 CMake/Makefile**。唯一构建入口是 `linux/build.sh`：`g++ -std=c++17 -O2 -Wall -Wextra linux/src/main.cpp` + `pkg-config gtk+-3.0 cairo x11 xi`。整个程序是**单编译单元**——`main.cpp` 用 `#include` 引入所有 `.hpp`，新增 `.cpp` 不会被编译，新代码写进对应头文件或 `main.cpp`。
