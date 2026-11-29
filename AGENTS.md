@@ -67,6 +67,9 @@ ShibaDog 是 KuroCat（MIT）的柴犬版 fork，**当前 `main` 上只有 Linux
 - 现状（2026-11-29 实测）：aarch64 / Ubuntu 24.04 / 8 核 / 15.9 GiB 内存 / 2 TB 磁盘；**未装 Docker**，也没有 amd64 的 binfmt 注册。
   所以「Debian 10 + glibc 2.28 + Cairo 1.16」的 amd64 发布构建，在装好 `docker.io` + `qemu-user-static` binfmt **之前跑不了** —— 先补环境，别直接照抄 CI 命令当本地等价。
 - 本机是 aarch64，没有 x86_64 的 mingw-w64 包，**Windows 端交叉编译仍留在开发主机上做**（单编译单元，属上面允许的轻量任务）。
+- **该虚机的定位（2026-11-29 定）：只当 arm64 重负载机** —— 重编译、压测、多实例、arm64 原生构建。
+  不装 Docker、不跑模拟：**amd64 的 `.deb` 发布构建与 `check-shiba-linux.sh` 字节金样一律交给 CI 的 amd64 runner**，
+  发布产物不出自模拟环境。若要本地预演 amd64 Linux 构建，先另配一台 x86_64 机器。
 
 ## 仓库结构与构建
 
