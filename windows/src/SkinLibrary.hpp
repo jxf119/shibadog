@@ -397,3 +397,57 @@ struct KeyboardSkinLibrary {
         return ok;
     }
 };
+
+// One-shot copy of the legacy %APPDATA%\KuroCat skins into ShibaDog's folders (D-09 / D-21):
+// copies instead of moving, never overwrites, and writes `.kurocat-migrated` into dstSkinsDir last
+// so an interrupted run simply repeats. A missing source dir writes no sentinel, so installing
+// KuroCat later still migrates. Legacy keyboards are read from <parent of srcSkinsDir>\keyboards.
+inline bool migrateSkinDirs(const std::wstring& srcSkinsDir, const std::wstring& dstSkinsDir,
+                            const std::wstring& dstKeyboardsDir, std::wstring* err) {
+    auto isDir = [](const std::wstring& p) {
+        DWORD a = GetFileAttributesW(p.c_str());
+        return a != INVALID_FILE_ATTRIBUTES && (a & FILE_ATTRIBUTE_DIRECTORY) != 0;
+    };
+    if (!isDir(srcSkinsDir)) return true;
+    const std::wstring sentinel = dstSkinsDir + L"\\.kurocat-migrated";
+    if (GetFileAttributesW(sentinel.c_str()) != INVALID_FILE_ATTRIBUTES) return true;
+    for (const std::wstring& d : {dstSkinsDir, dstKeyboardsDir}) {
+        if (isDir(d)) continue;
+        int rc = SHCreateDirectoryExW(nullptr, d.c_str(), nullptr);
+        if (rc != ERROR_SUCCESS && rc != ERROR_ALREADY_EXISTS && rc != ERROR_FILE_EXISTS) {
+            if (err) *err = L"无法创建 " + d;
+            return false;
+        }
+    }
+    std::wstring srcRoot = srcSkinsDir;
+    size_t slash = srcRoot.find_last_of(L"\\/");
+    if (slash != std::wstring::npos) srcRoot.erase(slash);
+    const std::wstring srcKeyboardsDir = srcRoot + L"\\keyboards";
+
+    // shortcut: CopyFileW neither handles paths over MAX_PATH nor expands \\?\; files under an
+    // over-long user-set skins folder are skipped. Add the prefix only if that is ever reported.
+    auto copyPattern = [&](const std::wstring& srcDir, const std::wstring& dstDir, const wchar_t* pattern) {
+        WIN32_FIND_DATAW fd;
+        HANDLE h = FindFirstFileW((srcDir + L"\\" + pattern).c_str(), &fd);
+        if (h == INVALID_HANDLE_VALUE) return true;
+        bool ok = true;
+        do {
+            if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) continue;
+            if (!CopyFileW((srcDir + L"\\" + fd.cFileName).c_str(), (dstDir + L"\\" + fd.cFileName).c_str(), TRUE)) ok = false;
+        } while (FindNextFileW(h, &fd));
+        FindClose(h);
+        return ok;
+    };
+    if (!copyPattern(srcSkinsDir, dstSkinsDir, L"*.kurocat") ||
+        !copyPattern(srcKeyboardsDir, dstKeyboardsDir, L"*.kurokb")) {
+        if (err) *err = L"部分旧皮肤复制失败";
+        return false;
+    }
+    HANDLE sh = CreateFileW(sentinel.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (sh == INVALID_HANDLE_VALUE) {
+        if (err) *err = L"无法写入 " + sentinel;
+        return false;
+    }
+    CloseHandle(sh);
+    return true;
+}

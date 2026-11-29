@@ -345,6 +345,75 @@ bool setAutoStartEnabled(bool enable) {
     return ok;
 }
 
+// MARK: - One-shot migration from KuroCat (D-09 / D-20 / D-21)
+//
+// Files first (that call writes the sentinel), then the old DWORDs and the autostart value.
+// The old registry key and the old skin files are left in place so a coexisting KuroCat keeps working.
+
+bool registryKeyHasValues(HKEY root, const wchar_t* subkey) {
+    HKEY k = nullptr;
+    if (RegOpenKeyExW(root, subkey, 0, KEY_READ, &k) != ERROR_SUCCESS) return false;
+    DWORD count = 0;
+    bool any = RegQueryInfoKeyW(k, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr,
+                                &count, nullptr, nullptr, nullptr, nullptr) == ERROR_SUCCESS && count > 0;
+    RegCloseKey(k);
+    return any;
+}
+
+void migrateFromKuroCatOnce() {
+    wchar_t appData[MAX_PATH] = {};
+    if (FAILED(SHGetFolderPathW(nullptr, CSIDL_APPDATA, nullptr, 0, appData)) || !appData[0]) return;
+    const std::wstring legacyRoot = std::wstring(appData) + L"\\KuroCat";
+    std::wstring err;
+    migrateSkinDirs(legacyRoot + L"\\skins", SkinLibrary::dir(), KeyboardSkinLibrary::directory(), &err);
+
+    const std::wstring sentinel = SkinLibrary::dir() + L"\\.kurocat-migrated";
+    if (GetFileAttributesW(sentinel.c_str()) == INVALID_FILE_ATTRIBUTES) return;
+
+    // Never overwrite settings this install already owns: the sentinel stays absent when the old
+    // skins folder is gone, so keying only on it would re-import stale DWORDs on every launch.
+    // The autostart value below moves regardless.
+    if (!registryKeyHasValues(HKEY_CURRENT_USER, L"Software\\ShibaDog")) {
+        HKEY src = nullptr;
+        if (RegOpenKeyExW(HKEY_CURRENT_USER, L"Software\\KuroCat", 0, KEY_READ, &src) == ERROR_SUCCESS) {
+            HKEY dst = nullptr;
+            if (RegCreateKeyExW(HKEY_CURRENT_USER, L"Software\\ShibaDog", 0, nullptr, 0, KEY_WRITE,
+                                nullptr, &dst, nullptr) == ERROR_SUCCESS) {
+                for (DWORD i = 0;; ++i) {
+                    wchar_t name[256] = {};
+                    DWORD nameLen = 256, type = 0, val = 0, valSize = sizeof(val);
+                    LSTATUS st = RegEnumValueW(src, i, name, &nameLen, nullptr, &type, (BYTE*)&val, &valSize);
+                    if (st == ERROR_NO_MORE_ITEMS) break;
+                    if (st != ERROR_SUCCESS) { if (st == ERROR_MORE_DATA) continue; break; }
+                    if (type != REG_DWORD || valSize != sizeof(val)) continue;
+                    if (wcscmp(name, L"SuppressAutoUpdatePrompt") == 0) continue; // the field is gone
+                    // 4/5 are the Shiba coats now; old Dazed/Tabby values would otherwise change a user's coat behind their back
+                    if (wcscmp(name, L"CoatTheme") == 0 && val > 3) val = (DWORD)CatCoatTheme::ShibaRed;
+                    RegSetValueExW(dst, name, 0, REG_DWORD, (const BYTE*)&val, sizeof(val));
+                }
+                RegCloseKey(dst);
+            }
+            RegCloseKey(src); // D-20: the old key stays
+        }
+    }
+
+    HKEY run = nullptr;
+    if (RegOpenKeyExW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Run", 0,
+                      KEY_READ | KEY_WRITE, &run) == ERROR_SUCCESS) {
+        wchar_t buf[1024] = {};
+        DWORD size = sizeof(buf), type = 0;
+        if (RegQueryValueExW(run, L"KuroCat", nullptr, &type, (BYTE*)buf, &size) == ERROR_SUCCESS) {
+            std::wstring cmd = getCurrentExeQuotedPath();
+            if (!cmd.empty()) {
+                RegSetValueExW(run, L"ShibaDog", 0, REG_SZ, (const BYTE*)cmd.c_str(),
+                               (DWORD)((cmd.size() + 1) * sizeof(wchar_t)));
+            }
+            RegDeleteValueW(run, L"KuroCat");
+        }
+        RegCloseKey(run);
+    }
+}
+
 void showTrayBalloon(AppState& app, const wchar_t* title, const wchar_t* body) {
     NOTIFYICONDATAW b = app.nid;
     b.uFlags = NIF_INFO;
@@ -4042,6 +4111,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
     g_app = &app;
     app.settings.loadFromRegistry();
     SkinLibrary::customDir() = utf8ToWide(app.settings.customSkinsDir);
+    migrateFromKuroCatOnce(); // D-21: legacy skins/DWORDs/autostart, once, before the first reload
     KeyboardLayout::levelKeyboard() = app.settings.levelKeyboard;
     CatSettings::loadStatsFromRegistry(app.statsDay, app.input.totalKeystrokesToday, app.physics.totalPetSessions);
     app.lastSavedPetSessions = app.physics.totalPetSessions;
