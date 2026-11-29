@@ -27,6 +27,8 @@ ShibaDog：2026-11-28 起为独立仓库（基于 KuroCat `v1.5.4`），当前�
 |---|---|---|
 | **P0** | 柴犬造型移植到 Windows / macOS | Windows 端已移植（`windows/`，GDI+ 柴犬脸与卷尾，本机可交叉编译）；macOS 端代码仍只在参考分支 `kurocat-v1.5.4`，Phase 4 取回。两端完成前不发布对应安装包 |
 | **P0** | Windows / macOS 端改名与停用更新器 | Windows 端已完成（程序名与 `%APPDATA%\ShibaDog` 目录、更新器 / 工坊 / 官网入口均已删除）；macOS 端待 Phase 4。版本号 5 处同步规则（铁律 4）仍然适用 |
+| **P1** | ⚠ 已知缺口 | **Windows 柴犬渲染没有金样基线**：`tests/windows-golden/golden.sha256` 未建立（38 帧哈希只能来自真 Windows 出图），`scripts/check-shiba-windows.sh` 无参模式在 `no golden yet` 处退出。改 `windows/src/CatRenderer.hpp` 目前没有任何自动门禁能拦住。 | Windows | 03-03 Task 1 用户决定跳过（2026-11-29，原话「纠结这个问题，直接通过」）。发版前须裁决：补录金样，或在 release notes 里说明该端无回归门禁 |
+| **P1** | ⚠ 已知缺口 | **WIN-05 八条真机 UAT 没有逐项结论**：只有用户一句「windows系统测试通过」。打字跟手 / 鼠标穿透 / 托盘菜单 / 开机自启 / 迁移自检 / 无联网 / 赤柴黑柴切换 / 旧 `.kurocat` 导入 八项未逐条回填。 | Windows | 同上，Phase 5 发版前需用户逐条确认，否则「已验收」这句在文档里站不住 |
 | **P1** | 伸懒腰、舔爪 两个行为 | 上游没有；需在物理层加状态并在三端渲染 |
 | **P1** | 柴犬造型下 `updateTailHover` 仍按猫尾巴曲线判定悬停 | 悬停位置与可见的卷尾不一致 |
 | **P1** | 柴犬脸没有 💢 生气符号和眩晕螺旋眼 | 猫脸有，柴犬脸暂无 |
