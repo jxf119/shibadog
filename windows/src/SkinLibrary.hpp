@@ -1,5 +1,6 @@
 #pragma once
-// Imported `.kurocat` skins live in %APPDATA%\KuroCat\skins, one file per skin named <content-hash>.kurocat.
+// Imported `.shibadog` skins live in %APPDATA%\ShibaDog\skins, one file per skin named <content-hash>.shibadog.
+// Legacy `.kurocat` files are still scanned (D-11) so skins from an old install keep working.
 // Built-in coats are not stored here.
 #include <windows.h>
 #include <shlobj.h>
@@ -30,10 +31,10 @@ struct SkinLibrary {
 
     static std::wstring baseDir() {
         wchar_t path[MAX_PATH] = {0};
-        if (SUCCEEDED(SHGetFolderPathW(nullptr, CSIDL_APPDATA, nullptr, 0, path)) && path[0]) return std::wstring(path) + L"\\KuroCat";
+        if (SUCCEEDED(SHGetFolderPathW(nullptr, CSIDL_APPDATA, nullptr, 0, path)) && path[0]) return std::wstring(path) + L"\\ShibaDog";
         wchar_t env[MAX_PATH] = {0};
         DWORD n = GetEnvironmentVariableW(L"APPDATA", env, MAX_PATH);
-        return (n > 0 && n < MAX_PATH ? std::wstring(env) : std::wstring(L".")) + L"\\KuroCat";
+        return (n > 0 && n < MAX_PATH ? std::wstring(env) : std::wstring(L".")) + L"\\ShibaDog";
     }
     static std::wstring& customDir() {
         static std::wstring d;
@@ -84,16 +85,20 @@ struct SkinLibrary {
 
     void reload() {
         skins.clear();
-        WIN32_FIND_DATAW fd;
-        HANDLE h = FindFirstFileW((dir() + L"\\*.kurocat").c_str(), &fd);
-        if (h == INVALID_HANDLE_VALUE) return;
-        do {
-            if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) continue;
-            std::string bytes, err;
-            SkinSpec s;
-            if (readFile(dir() + L"\\" + fd.cFileName, bytes, err) && SkinSpec::parse(bytes, s, err)) skins.push_back(std::move(s));
-        } while (FindNextFileW(h, &fd));
-        FindClose(h);
+        auto loadPattern = [&](const wchar_t* pattern) {
+            WIN32_FIND_DATAW fd;
+            HANDLE h = FindFirstFileW((dir() + pattern).c_str(), &fd);
+            if (h == INVALID_HANDLE_VALUE) return;
+            do {
+                if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) continue;
+                std::string bytes, err;
+                SkinSpec s;
+                if (readFile(dir() + L"\\" + fd.cFileName, bytes, err) && SkinSpec::parse(bytes, s, err)) skins.push_back(std::move(s));
+            } while (FindNextFileW(h, &fd));
+            FindClose(h);
+        };
+        loadPattern(L"\\*.shibadog");
+        loadPattern(L"\\*.kurocat");
         std::sort(skins.begin(), skins.end(), [](const SkinSpec& a, const SkinSpec& b) { return a.name < b.name; });
     }
 
@@ -109,7 +114,7 @@ struct SkinLibrary {
         SkinSpec spec;
         if (!SkinSpec::parse(bytes, spec, error)) return false;
         if (!ensureDir()) { error = "无法创建皮肤文件夹 " + wideToUtf8(dir()); return false; }
-        std::wstring target = dir() + L"\\" + utf8ToWide(spec.id) + L".kurocat";
+        std::wstring target = dir() + L"\\" + utf8ToWide(spec.id) + L".shibadog";
         std::wstring tmp = target + L".tmp";
         HANDLE h = CreateFileW(tmp.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
         if (h == INVALID_HANDLE_VALUE) { error = "无法写入皮肤文件夹 " + wideToUtf8(dir()); return false; }
@@ -126,9 +131,15 @@ struct SkinLibrary {
         return true;
     }
 
+    // A coat file is either extension during the `.kurocat` -> `.shibadog` transition (D-11).
+    static std::wstring coatPath(const std::string& id) {
+        std::wstring stem = dir() + L"\\" + utf8ToWide(id);
+        return GetFileAttributesW((stem + L".shibadog").c_str()) != INVALID_FILE_ATTRIBUTES ? stem + L".shibadog" : stem + L".kurocat";
+    }
+
     bool remove(const std::string& id) {
         if (id.size() != 16 || id.find_first_not_of("0123456789abcdef") != std::string::npos) return false;
-        bool ok = DeleteFileW((dir() + L"\\" + utf8ToWide(id) + L".kurocat").c_str()) != FALSE;
+        bool ok = DeleteFileW(coatPath(id).c_str()) != FALSE;
         reload();
         return ok;
     }
@@ -141,7 +152,7 @@ struct SkinLibrary {
                 if (failedOut) failedOut->push_back(id);
                 continue;
             }
-            if (DeleteFileW((dir() + L"\\" + utf8ToWide(id) + L".kurocat").c_str()) != FALSE) {
+            if (DeleteFileW(coatPath(id).c_str()) != FALSE) {
                 removed.push_back(id);
             } else if (failedOut) {
                 failedOut->push_back(id);
@@ -244,7 +255,7 @@ struct SkinLibrary {
             error = "皮肤名称不能为空";
             return false;
         }
-        std::wstring oldPath = dir() + L"\\" + utf8ToWide(id) + L".kurocat";
+        std::wstring oldPath = coatPath(id);
         std::string bytes;
         if (!readFile(oldPath, bytes, error)) return false;
         std::string updated;
@@ -255,7 +266,7 @@ struct SkinLibrary {
         SkinSpec checkSpec;
         if (!SkinSpec::parse(updated, checkSpec, error)) return false;
         if (!ensureDir()) { error = "无法访问皮肤文件夹"; return false; }
-        std::wstring newPath = dir() + L"\\" + utf8ToWide(checkSpec.id) + L".kurocat";
+        std::wstring newPath = dir() + L"\\" + utf8ToWide(checkSpec.id) + L".shibadog";
         std::wstring tmp = newPath + L".tmp";
         HANDLE h = CreateFileW(tmp.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
         if (h == INVALID_HANDLE_VALUE) { error = "无法写入皮肤文件"; return false; }
@@ -274,7 +285,7 @@ struct SkinLibrary {
     }
 };
 
-// Imported `.kurokb` / keyboard `.json` skins live in %APPDATA%\KuroCat\keyboards, one file per skin named <content-hash>.kurokb.
+// Imported `.kurokb` / keyboard `.json` skins live in %APPDATA%\ShibaDog\keyboards, one file per skin named <content-hash>.kurokb.
 struct KeyboardSkinLibrary {
     std::vector<KeyboardSkinSpec> skins; // sorted by name
 
@@ -361,11 +372,11 @@ struct KeyboardSkinLibrary {
         if (!readFile(path, bytes, error)) return false;
         KeyboardSkinSpec spec;
         if (!KeyboardSkinSpec::parse(bytes, spec, error)) return false;
-        if (!ensureDir()) { error = "无法创建键盘皮肤文件夹 %APPDATA%\\KuroCat\\keyboards"; return false; }
+        if (!ensureDir()) { error = "无法创建键盘皮肤文件夹 %APPDATA%\\ShibaDog\\keyboards"; return false; }
         std::wstring target = directory() + L"\\" + utf8ToWide(spec.id) + L".kurokb";
         std::wstring tmp = target + L".tmp";
         HANDLE h = CreateFileW(tmp.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
-        if (h == INVALID_HANDLE_VALUE) { error = "无法写入键盘皮肤文件夹 %APPDATA%\\KuroCat\\keyboards"; return false; }
+        if (h == INVALID_HANDLE_VALUE) { error = "无法写入键盘皮肤文件夹 %APPDATA%\\ShibaDog\\keyboards"; return false; }
         DWORD written = 0;
         BOOL ok = WriteFile(h, bytes.data(), (DWORD)bytes.size(), &written, nullptr) && written == bytes.size();
         ok = CloseHandle(h) && ok;

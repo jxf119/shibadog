@@ -17,13 +17,13 @@ BEGIN
     BEGIN
         BLOCK "040904b0"
         BEGIN
-            VALUE "CompanyName", "KuroCat Open Source Project\0"
-            VALUE "FileDescription", "KuroCat Desktop Keyboard Pet\0"
+            VALUE "CompanyName", "ShibaDog Open Source Project\0"
+            VALUE "FileDescription", "ShibaDog Desktop Keyboard Pet\0"
             VALUE "FileVersion", "1.5.4.0\0"
-            VALUE "InternalName", "KuroCat\0"
+            VALUE "InternalName", "ShibaDog\0"
             VALUE "LegalCopyright", "Copyright (c) 2026 chanke17 (MIT License)\0"
-            VALUE "OriginalFilename", "KuroCat.exe\0"
-            VALUE "ProductName", "KuroCat\0"
+            VALUE "OriginalFilename", "ShibaDog.exe\0"
+            VALUE "ProductName", "ShibaDog\0"
             VALUE "ProductVersion", "1.5.4.0\0"
         END
     END

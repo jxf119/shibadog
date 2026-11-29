@@ -26,7 +26,7 @@ enum class CatHitZone {
 };
 
 // The six built-in coats expressed as SkinSpecs, using the exact 8-bit colours the GDI+ renderer always
-// used, so built-ins render exactly as before. (skins/*.kurocat are the portable templates of these coats.)
+// used, so built-ins render exactly as before. (skins/*.shibadog are the portable templates of these coats.)
 inline const SkinSpec& builtInSkin(CatCoatTheme coat) {
     static const std::vector<SkinSpec> skins = [] {
         auto c8 = [](int r, int g, int b, int a = 255) { return SkinColor::rgba(r / 255.0, g / 255.0, b / 255.0, a / 255.0); };
@@ -83,28 +83,17 @@ inline const SkinSpec& builtInSkin(CatCoatTheme coat) {
         o.marks = skinMarksFromCoat(orangeWhiteMarks());
         for (auto& m : tailRings(0xA5, 0x75, 0x43)) o.marks.push_back(m);
 
-        SkinSpec& d = v[4];
-        d.id = "builtin:4"; d.name = "呆猫"; d.builtIn = true;
-        d.palette.body = c8(0x4E, 0x57, 0x92);
-        d.palette.legs = c8(0xE3, 0xC9, 0x9F);
-        d.palette.paws = c8(0xFF, 0xF1, 0xCD);
-        d.palette.earOuter = c8(0x55, 0x5F, 0x9B);
-        d.palette.tail = c8(0x28, 0x31, 0x57);
-        d.palette.whiskers = c8(0x8D, 0x81, 0x70, 174); d.palette.crease = c8(0x7C, 0x86, 0xBC, 155);
+        // Slots 4 and 5 are the ShibaDog coats; their palettes/shapes are filled in by the shiba port.
+        SkinSpec& r = v[4];
+        r.id = "builtin:4"; r.name = "赤柴"; r.builtIn = true;
 
-        SkinSpec& t = v[5];
-        t.id = "builtin:5"; t.name = "狸花猫"; t.builtIn = true;
-        t.palette.body = c8(202, 180, 149);
-        t.palette.legs = c8(174, 152, 123);
-        t.palette.paws = c8(239, 231, 213);
-        t.palette.earOuter = c8(103, 86, 66);
-        t.palette.tail = c8(163, 143, 117);
-        t.palette.whiskers = c8(104, 85, 65, 174); t.palette.crease = c8(104, 85, 65, 255);
+        SkinSpec& b = v[5];
+        b.id = "builtin:5"; b.name = "黑柴"; b.builtIn = true;
 
         for (SkinSpec& b : v) b.idleLegsTinted = false;
         return v;
     }();
-    int i = std::clamp((int)coat, 0, static_cast<int>(CatCoatTheme::Tabby));
+    int i = std::clamp((int)coat, 0, 5);
     return skins[(size_t)i];
 }
 
