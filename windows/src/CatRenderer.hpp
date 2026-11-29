@@ -83,12 +83,50 @@ inline const SkinSpec& builtInSkin(CatCoatTheme coat) {
         o.marks = skinMarksFromCoat(orangeWhiteMarks());
         for (auto& m : tailRings(0xA5, 0x75, 0x43)) o.marks.push_back(m);
 
-        // Slots 4 and 5 are the ShibaDog coats; their palettes/shapes are filled in by the shiba port.
-        SkinSpec& r = v[4];
-        r.id = "builtin:4"; r.name = "赤柴"; r.builtIn = true;
+        // ShibaDog's two coats: the standard body rig with the shiba face and curled tail (renderStyle "shiba").
+        const SkinColor cream = c8(0xFB, 0xF4, 0xE6);
+        const SkinColor dark = c8(0x1F, 0x19, 0x15);
+        SkinSpec& sr = v[4];
+        sr.id = "builtin:4"; sr.name = "赤柴"; sr.builtIn = true; sr.renderStyle = SkinRenderStyle::Shiba;
+        sr.palette.body = sr.palette.headBody = sr.palette.earOuter = sr.palette.tail = c8(0xE0, 0x95, 0x4A);
+        sr.palette.belly = sr.palette.paws = sr.palette.legs = sr.palette.hindLeg = sr.palette.hindPaw = cream;
+        sr.palette.earInner = c8(0xF4, 0xCB, 0xA2);
+        sr.palette.nose = dark; sr.palette.mouth = c8(0x4A, 0x35, 0x2A);
+        sr.palette.iris = c8(0x3B, 0x24, 0x16); sr.palette.pupil = c8(0x15, 0x0F, 0x0B);
+        sr.palette.crease = c8(0x8B, 0x81, 0x71, 107);
 
-        SkinSpec& b = v[5];
-        b.id = "builtin:5"; b.name = "黑柴"; b.builtIn = true;
+        SkinSpec& sb = v[5];
+        sb.id = "builtin:5"; sb.name = "黑柴"; sb.builtIn = true; sb.renderStyle = SkinRenderStyle::Shiba;
+        sb.palette.body = sb.palette.headBody = sb.palette.earOuter = sb.palette.tail = c8(0x27, 0x24, 0x2B);
+        sb.palette.belly = sb.palette.paws = sb.palette.legs = sb.palette.hindLeg = sb.palette.hindPaw = cream;
+        sb.palette.earInner = c8(0xC9, 0x96, 0x5A);
+        sb.palette.pointsMid = c8(0xC9, 0x96, 0x5A); // tan "bean" brows on a black coat
+        sb.palette.nose = dark; sb.palette.mouth = c8(0x4A, 0x35, 0x2A);
+        sb.palette.iris = c8(0x3B, 0x24, 0x16); sb.palette.pupil = c8(0x15, 0x0F, 0x0B);
+        sb.palette.crease = c8(0xC9, 0xB7, 0x9A, 107);
+
+        // Urajiro on the chest: a cream capsule from under the chin to the seat, 13 wide at the top and 25 at
+        // the bottom (body space, origin = seat anchor, y down).
+        auto shibaChest = [&](const SkinColor& chestCream) {
+            SkinMark m;
+            m.space = SkinSpace::Body; m.color = chestCream;
+            for (int i = 0; i <= 24; ++i) {
+                double a = 3.141592653589793 * i / 24.0;
+                m.points.push_back({(float)(std::cos(a) * 25.0), (float)(-2.0 + std::sin(a) * 25.0)});
+            }
+            for (int i = 0; i <= 24; ++i) {
+                double a = 3.141592653589793 * (1.0 + i / 24.0);
+                m.points.push_back({(float)(std::cos(a) * 13.0), (float)(-54.0 + std::sin(a) * 13.0)});
+            }
+            return m;
+        };
+        sr.marks.push_back(shibaChest(cream));
+        sb.marks.push_back(shibaChest(cream));
+        for (SkinSpec* sh : {&sr, &sb}) {
+            sh->shape.bodyWidth = 1.08f; sh->shape.cheekFullness = 1.12f; sh->shape.neckWidth = 1.10f;
+            sh->shape.earSize = 0.82f; sh->shape.earPointiness = 1.15f; sh->shape.earSpacing = 1.12f; sh->shape.earBaseWidth = 1.30f;
+            sh->shape.tailThickness = 1.5f;
+        }
 
         for (SkinSpec& b : v) b.idleLegsTinted = false;
         return v;
@@ -1036,7 +1074,8 @@ private:
         p.AddBezier(Gdiplus::PointF(p0.x, p0.y), c1, c2, Gdiplus::PointF(p2.x, p2.y));
     }
 
-    // Closed Catmull-Rom spline expressed as cubic Beziers; point-for-point the Linux closedSmoothPath.
+    // Closed Catmull-Rom spline through p as cubic Bezier segments (Linux closedSmoothPath). Points are
+    // projected head-local Pt values (lower-case x/y), not the upper-case PointF used by skin marks.
     static void closedSmoothPath(Gdiplus::GraphicsPath& path, const std::vector<Pt>& p) {
         const size_t n = p.size();
         if (n < 3) return;
@@ -1646,15 +1685,43 @@ private:
         return c;
     }
 
+    // ShibaDog's tail: a thick sickle curl rising behind the right shoulder, swaying around its root. It
+    // blends back onto the reaching cat curve while the tail types (tailTyping) or the pet lies down, so
+    // those animations stay untouched. Drawn behind the body, so only the part outside the silhouette shows.
+    static TailCurve shibaTailCurve(const TailCurve& reach, const CatPhysics& physics) {
+        using namespace Gdiplus;
+        float lie = std::clamp(physics.lieIntensity.value, 0.0f, 1.0f);
+        float lieS = lie * lie * (3.0f - 2.0f * lie);
+        float t = std::max(std::clamp(physics.tailTyping.value, 0.0f, 1.0f), lieS);
+        t = t * t * (3.0f - 2.0f * t);
+        float hunt = std::clamp(physics.huntIntensity.value, 0.0f, 1.0f);
+        float agility = std::clamp(physics.tailAgility.value, 0.0f, 1.0f);
+        float a = std::sin(physics.tailPhase) * (0.16f + hunt * 0.12f + agility * 0.10f);
+        float c = std::cos(a), s = std::sin(a);
+        static const float kx[3] = {50.0, 64.0, 22.0}, ky[3] = {-6.0, -62.0, -70.0};
+        TailCurve r = reach;
+        PointF* rp[3] = {&r.c1, &r.c2, &r.tip};
+        const PointF* sp[3] = {&reach.c1, &reach.c2, &reach.tip};
+        for (int i = 0; i < 3; ++i) {
+            float cx = reach.root.X + kx[i] * c - ky[i] * s;
+            float cy = reach.root.Y + kx[i] * s + ky[i] * c;
+            rp[i]->X = lerpF(cx, sp[i]->X, t);
+            rp[i]->Y = lerpF(cy, sp[i]->Y, t);
+        }
+        return r;
+    }
+
     static void drawTail(Gdiplus::Graphics& g, float seatX, float seatY, const CatPhysics& physics, const SkinSpec& skin, bool outlineOnly = false) {
         using namespace Gdiplus;
         TailCurve c = tailCurve(seatX, seatY, physics, skin);
+        if (skin.renderStyle == SkinRenderStyle::Shiba) c = shibaTailCurve(c, physics);
         float lie = std::clamp(physics.lieIntensity.value, 0.0f, 1.0f);
         float lieS = lie * lie * (3.0f - 2.0f * lie);
         bool isClassic = isClassicBlack(skin) || isSiamese(skin) || isShorthair(skin) || isOrangeWhite(skin);
         float sharedSleep = isClassic ? lieS : 0.0f;
         float tailBaseW = lerpF(buildOf(skin).tailWidth, standardBuild().tailWidth, sharedSleep);
         float width = isDazed(skin) ? 13.0f : (tailBaseW * skin.shape.tailThickness);
+        if (skin.renderStyle == SkinRenderStyle::Shiba) width *= 1.25f; // fluffy curl, thicker than a cat tail
 
         if (outlineOnly) {
             Pen outPen(blackOutline(), width + BlackOutlineW * 2.0f);
@@ -2414,13 +2481,95 @@ private:
     }
 
     // MARK: - ShibaDog face (renderStyle "shiba")
-    // Task 1 slice: the urajiro muzzle/cheek mask and the bean brows. Eyes, nose, mouth and yawn are Task 2.
+    // Drawn inside the same head transform as drawHeadFeatures; every anchor goes through projectHead3D so
+    // the markings turn with the head instead of sliding across it.
+
+    // Small dark almond eye. Hunting mode grows the eye and the highlights; lid states close from the top
+    // exactly like the cat eye, and fully shut eyes collapse to a single arc.
+    static void drawShibaEye(Gdiplus::Graphics& g, float sign, float yawRad, float pitchRad, const CatPhysics& physics,
+                             const SkinSpec& skin, const SkinColor& bean, float scruffStartle, float scruffWide) {
+        using namespace Gdiplus;
+        const SkinColor& iris = skin.palette.iris.set ? skin.palette.iris : SkinColor::hex(0x3B2416);
+        const SkinColor& pupil = skin.palette.pupil.set ? skin.palette.pupil : SkinColor::hex(0x150F0B);
+        Pt proj = projectHead3D(sign * 17.6f, -3.0f, 27.5f, yawRad, pitchRad);
+        float eyeNormal = yawRad + sign * 0.34f;
+        float foreX = std::clamp(std::cos(eyeNormal) / std::cos(0.34f), 0.64f, 1.06f);
+        float foreY = std::clamp(std::cos(pitchRad * 0.85f), 0.78f, 1.03f);
+        float hunt = std::clamp(std::max(physics.huntIntensity.value, scruffWide * 0.94f), 0.0f, 1.0f);
+        float rx = 7.6f + hunt * 2.6f, ry = 7.1f + hunt * 3.4f;
+        bool happy = physics.isHappyClosedEyes();
+        bool asleep = physics.sleepiness > 0.62f && scruffStartle < 0.15f;
+        float shut = std::max(physics.effectiveEyeClosure(), physics.isBlissfulSquint() ? 0.55f : 0.0f);
+        shut = std::max({shut, happy ? 1.0f : 0.0f, asleep ? 1.0f : 0.0f, std::clamp(scruffStartle, 0.0f, 1.0f) * 0.4f});
+
+        GraphicsState st = g.Save();
+        g.TranslateTransform(proj.x, proj.y);
+        g.ScaleTransform(foreX, foreY);
+        if (shut >= 1.0f) {
+            float depth = happy ? 5.6f : (asleep ? 3.0f : 0.8f);
+            GraphicsPath arc;
+            addQuadBezier(arc, Pt{-rx * 0.9f, 0.2f}, Pt{0.0f, 0.2f + depth}, Pt{rx * 0.9f, 0.2f});
+            Pen arcPen(col(iris), 2.1f);
+            arcPen.SetStartCap(LineCapRound);
+            arcPen.SetEndCap(LineCapRound);
+            g.DrawPath(&arcPen, &arc);
+            g.Restore(st);
+            return;
+        }
+        // On a black coat the dark eye needs a tan rim to read against the fur.
+        if ((skin.palette.headBody.set ? skin.palette.headBody : skin.palette.body).luminance() < 0.28) {
+            Pen rim(colMul(bean, 0.75f), 1.3f);
+            g.DrawEllipse(&rim, -rx - 0.7f, -ry - 0.7f, (rx + 0.7f) * 2.0f, (ry + 0.7f) * 2.0f);
+        }
+        // GDI+ SetClip is 1-bit hard-aliased; render the clipped iris+pupil+highlights at 2x into a scratch
+        // bitmap and composite back with the same bicubic filtering the cat eye uses (RESEARCH risk 2).
+        constexpr float kEyeHalf = 20.0f;
+        constexpr float kSS = 2.0f;
+        constexpr int kEyeBmp = (int)(kEyeHalf * 2.0f * kSS);
+        Bitmap* eyeBmpPtr = cachedScratchBitmap(kEyeBmp, kEyeBmp);
+        if (!eyeBmpPtr) { g.Restore(st); return; }
+        Bitmap& eyeBmp = *eyeBmpPtr;
+        {
+            Graphics eg(&eyeBmp);
+            eg.SetSmoothingMode(SmoothingModeHighQuality);
+            eg.SetPixelOffsetMode(PixelOffsetModeHighQuality);
+            eg.SetCompositingQuality(CompositingQualityHighQuality);
+            eg.Clear(Color(0, 0, 0, 0));
+            eg.ScaleTransform(kSS, kSS);
+            eg.TranslateTransform(kEyeHalf, kEyeHalf);
+
+            GraphicsPath eyeClip;
+            eyeClip.AddEllipse(-rx, -ry, rx * 2.0f, ry * 2.0f);
+            eg.SetClip(&eyeClip, CombineModeIntersect);
+            if (shut > 0.0f) {
+                RectF opening(-rx - 2.0f, -ry + 2.0f * ry * shut, 2.0f * rx + 4.0f, 2.0f * ry * (1.0f - shut));
+                eg.SetClip(opening, CombineModeIntersect);
+            }
+            SolidBrush irisBrush(col(iris));
+            eg.FillRectangle(&irisBrush, -rx - 1.0f, -ry - 1.0f, rx * 2.0f + 2.0f, ry * 2.0f + 2.0f);
+            Pt gaze = physics.eyeGaze.point();
+            float prx = rx * (0.70f + hunt * 0.2f), pry = ry * (0.72f + hunt * 0.2f);
+            SolidBrush pupilBrush(col(pupil));
+            eg.FillEllipse(&pupilBrush, gaze.x * 1.7f - prx, gaze.y * 1.2f - pry, prx * 2.0f, pry * 2.0f);
+            float gl = 2.0f + hunt * 1.0f;
+            SolidBrush hi(Color(242, 255, 255, 255));
+            eg.FillEllipse(&hi, -rx * 0.30f - gl, -ry * 0.34f - gl, gl * 2.0f, gl * 2.0f);
+            if (hunt > 0.2f) {
+                BYTE ha = (BYTE)std::lround(255.0f * 0.8f * hunt);
+                SolidBrush hi2(Color(ha, 255, 255, 255));
+                eg.FillEllipse(&hi2, rx * 0.30f - 1.0f, ry * 0.26f - 1.0f, 2.0f, 2.0f);
+            }
+        }
+        g.DrawImage(&eyeBmp, RectF(-kEyeHalf, -kEyeHalf, kEyeHalf * 2.0f, kEyeHalf * 2.0f),
+                    0.0f, 0.0f, (REAL)kEyeBmp, (REAL)kEyeBmp, UnitPixel);
+        g.Restore(st);
+    }
+
     static void drawShibaHeadFeatures(Gdiplus::Graphics& g, const CatPhysics& physics, float yawRad, float pitchRad,
                                       const SkinSpec& skin, float scruffStartle, float scruffWide) {
         using namespace Gdiplus;
-        (void)physics; (void)scruffStartle; (void)scruffWide;
         const SkinColor maskCol = skin.palette.belly.set ? skin.palette.belly : SkinColor::hex(0xFBF4E6);
-        // pointsMid doubles as the tan "bean" brow colour; unset means the same cream as the muzzle.
+        // pointsMid doubles as the tan "bean" brow colour on a shiba; unset means the same cream as the muzzle.
         const SkinColor bean = skin.palette.pointsMid.set ? skin.palette.pointsMid : maskCol;
         auto hp = [&](float x, float y) { return projectHead3D(x, y, 27.0f, yawRad, pitchRad); };
 
@@ -2429,8 +2578,10 @@ private:
             {0, 0.6f}, {9, 0.9f}, {19, 1.8f}, {27, 4.6f}, {31, 10.5f}, {28.5f, 17.5f}, {21, 22.8f}, {10, 25.6f},
             {0, 25.9f}, {-10, 25.6f}, {-21, 22.8f}, {-28.5f, 17.5f}, {-31, 10.5f}, {-27, 4.6f}, {-19, 1.8f}, {-9, 0.9f},
         };
+        const size_t muzzleCount = sizeof(muzzle) / sizeof(muzzle[0]);
         std::vector<Pt> maskPts;
-        for (const auto& pt : muzzle) maskPts.push_back(hp(pt[0], pt[1]));
+        maskPts.reserve(muzzleCount);
+        for (size_t i = 0; i < muzzleCount; ++i) maskPts.push_back(hp(muzzle[i][0], muzzle[i][1]));
         GraphicsPath maskPath;
         closedSmoothPath(maskPath, maskPts);
         SolidBrush maskBrush(col(maskCol));
@@ -2444,6 +2595,41 @@ private:
             SolidBrush beanBrush(col(bean));
             g.FillEllipse(&beanBrush, -3.9f, -2.7f, 7.8f, 5.4f);
             g.Restore(st);
+            drawShibaEye(g, sign, yawRad, pitchRad, physics, skin, bean, scruffStartle, scruffWide);
+        }
+
+        Pt nose = projectHead3D(0.0f, 8.3f, 29.0f, yawRad, pitchRad);
+        {
+            GraphicsPath np;
+            addQuadBezier(np, Pt{nose.x - 3.3f, nose.y - 1.5f}, Pt{nose.x, nose.y - 2.9f}, Pt{nose.x + 3.3f, nose.y - 1.5f});
+            addQuadBezier(np, Pt{nose.x + 3.3f, nose.y - 1.5f}, Pt{nose.x + 2.6f, nose.y + 1.3f}, Pt{nose.x, nose.y + 2.3f});
+            addQuadBezier(np, Pt{nose.x, nose.y + 2.3f}, Pt{nose.x - 2.6f, nose.y + 1.3f}, Pt{nose.x - 3.3f, nose.y - 1.5f});
+            np.CloseFigure();
+            SolidBrush nb(col(skin.palette.nose.set ? skin.palette.nose : SkinColor::hex(0x1F1915)));
+            g.FillPath(&nb, &np);
+        }
+
+        if (skin.palette.mouth.set && skin.palette.mouth.a >= 0.01f && physics.yawnAmount < 0.15f) {
+            Pt mTop = projectHead3D(0.0f, 10.6f, 28.9f, yawRad, pitchRad);
+            Pt mMid = projectHead3D(0.0f, 13.2f, 28.6f, yawRad, pitchRad);
+            Pt mL   = projectHead3D(-4.8f, 12.4f, 28.4f, yawRad, pitchRad);
+            Pt mR   = projectHead3D(4.8f, 12.4f, 28.4f, yawRad, pitchRad);
+            GraphicsPath mp;
+            mp.StartFigure();
+            mp.AddLine(PointF(mTop.x, mTop.y), PointF(mMid.x, mMid.y));
+            mp.StartFigure();
+            addQuadBezier(mp, mMid, Pt{(mMid.x + mL.x) * 0.5f, mMid.y + 1.8f}, mL);
+            mp.StartFigure();
+            addQuadBezier(mp, mMid, Pt{(mMid.x + mR.x) * 0.5f, mMid.y + 1.8f}, mR);
+            Pen mpen(col(skin.palette.mouth), 1.05f);
+            mpen.SetStartCap(LineCapRound);
+            mpen.SetEndCap(LineCapRound);
+            g.DrawPath(&mpen, &mp);
+        }
+        if (physics.yawnAmount > 0.03f) {
+            float yawn = std::clamp(physics.yawnAmount, 0.0f, 1.0f);
+            Pt mouthCenter = projectHead3D(0.0f, 16.2f + yawn * 2.2f, 30.2f, yawRad, pitchRad);
+            drawYawnMouth(g, mouthCenter, yawn, skin);
         }
     }
 
