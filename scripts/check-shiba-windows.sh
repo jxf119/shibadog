@@ -36,6 +36,12 @@ case "$MODE" in
         OUT="${2:-}"
         if [[ -z "$OUT" ]]; then echo "usage: $0 --render-only <output-dir>" >&2; exit 2; fi
         mkdir -p "$OUT"
+        # A stale frame in the output dir silently joins the 38 (post-mortem: a reused C:\temp\frames
+        # held cat PNGs next to the shiba ones). Refuse rather than delete anything of the user's.
+        if compgen -G "$OUT/*.png" > /dev/null; then
+            echo "refusing: $OUT already holds PNGs. Render into an empty directory — D-02 wants exactly 38 shiba frames." >&2
+            exit 2
+        fi
         "$WORK/ShibaDogRender.exe" --render "$(winpath "$OUT")"
         echo "wrote ShibaDog frames to $OUT"
         echo "confirm they are shiba before recording hashes (D-03: no baseline is locked yet)"
@@ -45,8 +51,16 @@ case "$MODE" in
         mkdir -p "$WORK/frames"
         "$WORK/ShibaDogRender.exe" --render "$(winpath "$WORK/frames")" > /dev/null
         mkdir -p "$(dirname "$GOLDEN")"
-        ( cd "$WORK/frames" && sha256sum *.png | LC_ALL=C sort -k2 ) > "$GOLDEN"
-        echo "recorded $(wc -l < "$GOLDEN") frames in $GOLDEN"
+        ( cd "$WORK/frames" && sha256sum shibaRed-*.png shibaBlack-*.png | LC_ALL=C sort -k2 ) > "$GOLDEN"
+        # 19 poses x 2 coats is the contract (D-02). A different count means the harness regressed,
+        # not that the baseline changed — do not record it.
+        COUNT=$(wc -l < "$GOLDEN")
+        if [[ "$COUNT" -ne 38 ]]; then
+            echo "refusing: rendered $COUNT frames, expected 38 (19 poses x shibaRed/shibaBlack)" >&2
+            rm -f "$GOLDEN"
+            exit 1
+        fi
+        echo "recorded $COUNT frames in $GOLDEN"
         exit 0
         ;;
     "")
