@@ -83,10 +83,6 @@ enum MenuCmd : UINT {
     CMD_TOGGLE_EDIT,
     CMD_LANG_ZH,
     CMD_LANG_EN,
-    CMD_COAT_BLACK,
-    CMD_COAT_SIAMESE,
-    CMD_COAT_SHORTHAIR,
-    CMD_COAT_ORANGE_WHITE,
     CMD_COAT_SHIBA_RED,
     CMD_COAT_SHIBA_BLACK,
     CMD_KB_MILK,
@@ -1035,7 +1031,7 @@ void housekeeping(AppState& app) {
                 app.warnedElevatedForeground = true;
                 showTrayBalloon(app,
                     L"ShibaDog 听不到当前窗口的键盘",
-                    L"当前软件（如 WPS / 游戏）以管理员权限运行，Windows 会拦截它的键盘输入。右键小猫或托盘图标 →「以管理员身份重新启动」即可恢复。");
+                    L"当前软件（如 WPS / 游戏）以管理员权限运行，Windows 会拦截它的键盘输入。右键柴犬或托盘图标 →「以管理员身份重新启动」即可恢复。");
             }
         } else {
             app.blockedForegroundSince = 0.0;
@@ -1258,7 +1254,7 @@ void chooseKeyboardSkinFile(AppState& app) {
         if (dlg) FreeLibrary(dlg);
         MessageBoxW(app.menuOwnerHwnd,
                     app.settings.isEnglish ? L"Unable to open file dialog. Please drag a .kurokb or .json file onto the cat."
-                                           : L"无法打开文件选择框，请直接把 .kurokb / .json 文件拖到小猫身上。",
+                                           : L"无法打开文件选择框，请直接把 .kurokb / .json 文件拖到柴犬身上。",
                     L"ShibaDog", MB_OK | MB_ICONWARNING | MB_TOPMOST);
         return;
     }
@@ -1372,7 +1368,7 @@ void paint(AppState& app, HWND hwnd, HDC hdc) {
     float cx = dropRect.X + dropRect.Width / 2, cy = dropRect.Y + dropRect.Height / 2;
     paw(g, cx, cy - 26, Color(230, 232, 150, 78));
     text(g, L"把 .shibadog 皮肤拖到这里", 15, FontStyleBold, brown, RectF(dropRect.X, cy + 2, dropRect.Width, 24), StringAlignmentCenter);
-    text(g, L"也可以直接拖到桌面上的小猫身上 · 点这里选择文件", 11.5f, FontStyleRegular, Color(255, 160, 143, 130),
+    text(g, L"也可以直接拖到桌面上的柴犬身上 · 点这里选择文件", 11.5f, FontStyleRegular, Color(255, 160, 143, 130),
          RectF(dropRect.X, cy + 28, dropRect.Width, 20), StringAlignmentCenter);
 
     // Status + footer
@@ -1380,7 +1376,7 @@ void paint(AppState& app, HWND hwnd, HDC hdc) {
                       : app.dressingStatusKind == 2 ? Color(255, 194, 73, 59) : Color(255, 138, 123, 112);
     text(g, app.dressingStatusText, 12.5f, app.dressingStatusKind ? FontStyleBold : FontStyleRegular, statusColor,
          RectF(22, 390, 400, 42), StringAlignmentCenter);
-    text(g, (std::wstring(L"皮肤独立保存在 ") + SkinLibrary::dir() + L"（软件更新会自动保留）  ·  右键小猫 → 毛色 可切换或备份").c_str(),
+    text(g, (std::wstring(L"皮肤独立保存在 ") + SkinLibrary::dir() + L"（软件更新会自动保留）  ·  右键柴犬 → 毛色 可切换或备份").c_str(),
          10.0f, FontStyleRegular, Color(255, 179, 166, 155), RectF(18, 434, 408, 34), StringAlignmentCenter);
     (void)orange;
 
@@ -1970,24 +1966,21 @@ void rebuildCombosAndSync(AppState& app) {
     bool en = app.settings.isEnglish;
     auto tr = [&](const wchar_t* zh, const wchar_t* eng) -> const wchar_t* { return en ? eng : zh; };
 
-    // Coat / Skin combo (6 built-in + imported)
+    // Coat / Skin combo (2 built-in shiba coats + imported). The four cat coats stay compiled in
+    // (CatRenderer still uses their enum values) but are no longer offered, matching Linux.
     HWND coatCb = GetDlgItem(hwnd, ID_COAT_COMBO);
     if (coatCb) {
         SendMessageW(coatCb, CB_RESETCONTENT, 0, 0);
-        const wchar_t* builtins[6] = {
-            tr(L"\u7ECF\u5178\u5C0F\u9ED1\u732B", L"Classic Black Cat"),
-            tr(L"\u6316\u7164\u66B9\u7F57\u732B", L"Siamese Cat"),
-            tr(L"\u7F8E\u77ED\u94F6\u864E\u6591", L"Silver Tabby Shorthair"),
-            tr(L"\u6A58\u767D\u732B", L"Orange & White Cat"),
+        const wchar_t* builtins[2] = {
             tr(L"\u8D64\u67F4", L"Shiba (Red)"),
             tr(L"\u9ED1\u67F4", L"Shiba (Black)")
         };
-        for (int i = 0; i < 6; ++i) SendMessageW(coatCb, CB_ADDSTRING, 0, (LPARAM)builtins[i]);
-        int sel = (int)app.settings.coatTheme;
+        for (int i = 0; i < 2; ++i) SendMessageW(coatCb, CB_ADDSTRING, 0, (LPARAM)builtins[i]);
+        int sel = (int)app.settings.coatTheme - (int)CatCoatTheme::ShibaRed;
         for (size_t i = 0; i < app.skins.skins.size(); ++i) {
             SendMessageW(coatCb, CB_ADDSTRING, 0, (LPARAM)utf8ToWide(app.skins.displayName(app.skins.skins[i])).c_str());
             if (!app.settings.customSkin.empty() && app.skins.skins[i].id == app.settings.customSkin) {
-                sel = 6 + (int)i;
+                sel = 2 + (int)i;
             }
         }
         SendMessageW(coatCb, CB_SETCURSEL, (WPARAM)sel, 0);
@@ -2479,19 +2472,12 @@ LRESULT CALLBACK settingsWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPar
                 if (sel < 0) return 0;
                 if (id == ID_COAT_COMBO) {
                     app->settings.overrideSkinIris = false;
-                    if (sel < 6) {
+                    if (sel < 2) {
                         app->settings.customSkin.clear();
-                        app->settings.coatTheme = (CatCoatTheme)sel;
-                        switch (app->settings.coatTheme) {
-                            case CatCoatTheme::ClassicBlack: app->settings.eyeTheme = EyeColorTheme::NeonChartreuse; break;
-                            case CatCoatTheme::Siamese:      app->settings.eyeTheme = EyeColorTheme::SiameseBlue; break;
-                            case CatCoatTheme::Shorthair:    app->settings.eyeTheme = EyeColorTheme::ReferenceHazel; break;
-                            case CatCoatTheme::OrangeWhite:  app->settings.eyeTheme = EyeColorTheme::WarmAmber; break;
-                            case CatCoatTheme::ShibaRed:     app->settings.eyeTheme = EyeColorTheme::WarmAmber; break;
-                            case CatCoatTheme::ShibaBlack:   app->settings.eyeTheme = EyeColorTheme::WarmAmber; break;
-                        }
-                    } else if ((size_t)(sel - 6) < app->skins.skins.size()) {
-                        app->settings.customSkin = app->skins.skins[sel - 6].id;
+                        app->settings.coatTheme = (CatCoatTheme)(sel + (int)CatCoatTheme::ShibaRed);
+                        app->settings.eyeTheme = EyeColorTheme::WarmAmber;
+                    } else if ((size_t)(sel - 2) < app->skins.skins.size()) {
+                        app->settings.customSkin = app->skins.skins[sel - 2].id;
                     }
                     app->settings.saveToRegistry();
                     refreshDressingRoom(*app);
@@ -2957,10 +2943,6 @@ void showContextMenu(AppState& app, POINT screenPt) {
     HMENU coatMenu = CreatePopupMenu();
     bool customActive = app.skins.find(app.settings.customSkin) != nullptr;
     auto coatCheck = [&](CatCoatTheme c) -> UINT { return !customActive && app.settings.coatTheme == c ? MF_CHECKED : 0; };
-    AppendMenuW(coatMenu, MF_STRING | coatCheck(CatCoatTheme::ClassicBlack), CMD_COAT_BLACK, tr(L"\u7ECF\u5178\u5C0F\u9ED1\u732B (\u539F\u7248)", L"Classic Black Cat"));
-    AppendMenuW(coatMenu, MF_STRING | coatCheck(CatCoatTheme::Siamese), CMD_COAT_SIAMESE, tr(L"\u6316\u7164\u66B9\u7F57\u732B", L"Siamese Cat"));
-    AppendMenuW(coatMenu, MF_STRING | coatCheck(CatCoatTheme::Shorthair), CMD_COAT_SHORTHAIR, tr(L"\u7F8E\u77ED\uFF08\u94F6\u864E\u6591\u52A0\u767D\uFF09", L"Silver Tabby Shorthair"));
-    AppendMenuW(coatMenu, MF_STRING | coatCheck(CatCoatTheme::OrangeWhite), CMD_COAT_ORANGE_WHITE, tr(L"\u6A58\u767D\u732B", L"Orange & White Cat"));
     AppendMenuW(coatMenu, MF_STRING | coatCheck(CatCoatTheme::ShibaRed), CMD_COAT_SHIBA_RED, tr(L"\u8D64\u67F4", L"Shiba (Red)"));
     AppendMenuW(coatMenu, MF_STRING | coatCheck(CatCoatTheme::ShibaBlack), CMD_COAT_SHIBA_BLACK, tr(L"\u9ED1\u67F4", L"Shiba (Black)"));
     size_t listed = std::min<size_t>(app.skins.skins.size(), CMD_SKIN_RANGE);
@@ -3144,33 +3126,11 @@ void showContextMenu(AppState& app, POINT screenPt) {
             KeyboardSkinLibrary::ensureDir();
             ShellExecuteW(nullptr, L"open", KeyboardSkinLibrary::directory().c_str(), nullptr, nullptr, SW_SHOWNORMAL);
             break;
-        case CMD_COAT_BLACK:
-            app.settings.overrideSkinIris = false;
-            app.settings.customSkin.clear();
-            app.settings.coatTheme = CatCoatTheme::ClassicBlack;
-            app.settings.eyeTheme = EyeColorTheme::NeonChartreuse;
-            app.settings.saveToRegistry();
-            break;
-        case CMD_COAT_SIAMESE:
-            app.settings.overrideSkinIris = false;
-            app.settings.customSkin.clear();
-            app.settings.coatTheme = CatCoatTheme::Siamese;
-            app.settings.eyeTheme = EyeColorTheme::SiameseBlue;
-            app.settings.saveToRegistry();
-            break;
         case CMD_COAT_SHIBA_BLACK:
             app.settings.overrideSkinIris = false;
             app.settings.customSkin.clear();
             app.settings.coatTheme = CatCoatTheme::ShibaBlack;
             app.settings.eyeTheme = EyeColorTheme::WarmAmber;
-            app.settings.saveToRegistry();
-            break;
-        case CMD_COAT_SHORTHAIR:
-        case CMD_COAT_ORANGE_WHITE:
-            app.settings.overrideSkinIris = false;
-            app.settings.customSkin.clear();
-            app.settings.coatTheme = cmd == CMD_COAT_SHORTHAIR ? CatCoatTheme::Shorthair : CatCoatTheme::OrangeWhite;
-            app.settings.eyeTheme = cmd == CMD_COAT_SHORTHAIR ? EyeColorTheme::ReferenceHazel : EyeColorTheme::WarmAmber;
             app.settings.saveToRegistry();
             break;
         case CMD_COAT_SHIBA_RED:

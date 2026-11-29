@@ -1634,7 +1634,7 @@ static void showSettingsWindow() {
         gtk_grid_attach(GTK_GRID(g), app.setDragAnimChk, 0, r, 1, 1);
         gtk_grid_attach(GTK_GRID(g), app.setAngerChk, 1, r++, 2, 1);
 
-        app.setPetChk = gtk_check_button_new_with_label(tr("摸猫互动与咕噜特效", "Petting & Purr Sparkles"));
+        app.setPetChk = gtk_check_button_new_with_label(tr("摸柴犬互动与咕噜特效", "Petting & Purr Sparkles"));
         g_signal_connect(app.setPetChk, "toggled", G_CALLBACK(+[](GtkToggleButton* b, gpointer) {
             if (g_app->settingsUpdating) return;
             g_app->settings.petInteraction = gtk_toggle_button_get_active(b);
@@ -1885,7 +1885,7 @@ static void showPopupMenu(LinuxApp& app, GdkEventButton* evt) {
             + "  ·  Pets " + std::to_string(app.physics.totalPetSessions))
         : ("今日击键 " + std::to_string(app.input.totalKeystrokesToday)
             + "  ·  KPM " + std::to_string(app.input.currentKPM())
-            + "  ·  摸猫 " + std::to_string(app.physics.totalPetSessions) + " 次"));
+            + "  ·  摸柴犬 " + std::to_string(app.physics.totalPetSessions) + " 次"));
     addSep();
 
     addAction(app.isVisible ? tr("隐藏桌宠", "Hide Pet") : tr("显示桌宠", "Show Pet"), G_CALLBACK(+[](GtkMenuItem*, gpointer) {
