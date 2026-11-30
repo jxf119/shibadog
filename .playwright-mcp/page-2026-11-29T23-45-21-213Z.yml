@@ -1,0 +1,162 @@
+- generic [active] [ref=e1]:
+  - link "跳到主内容" [ref=e2] [cursor=pointer]:
+    - /url: "#main"
+  - banner [ref=e3]:
+    - generic [ref=e4]:
+      - link "ShibaDog" [ref=e5] [cursor=pointer]:
+        - /url: "#top"
+      - navigation "页面导航" [ref=e24]:
+        - link "下载" [ref=e25] [cursor=pointer]:
+          - /url: "#download"
+        - link "安装" [ref=e26] [cursor=pointer]:
+          - /url: "#install"
+        - link "常见问题" [ref=e27] [cursor=pointer]:
+          - /url: "#faq"
+  - main [ref=e28]:
+    - region "一只会陪你 打字的柴犬" [ref=e29]:
+      - generic [ref=e30]:
+        - heading "一只会陪你 打字的柴犬" [level=1] [ref=e31]: 一只会陪你打字的柴犬
+        - paragraph [ref=e32]: 桌面萌宠 · 黄柴 / 黑柴 · 开源轻量
+        - paragraph [ref=e33]: 版本 v1.0.0（2026-11-29）
+        - generic [ref=e34]:
+          - link "立即下载" [ref=e35] [cursor=pointer]:
+            - /url: "#download"
+          - link "查看源码 （在新标签页打开）" [ref=e36] [cursor=pointer]:
+            - /url: https://github.com/jxf119/shibadog
+            - text: 查看源码
+            - generic [ref=e37]: （在新标签页打开）
+      - generic [ref=e38]:
+        - img "黄柴坐姿插画" [ref=e39]
+        - group "切换插画毛色" [ref=e82]:
+          - button "黄柴" [pressed] [ref=e83] [cursor=pointer]
+          - button "黑柴" [ref=e85] [cursor=pointer]
+        - paragraph [ref=e87]: 移动鼠标、敲敲键盘，它会回应你。
+    - region "它会陪你做什么" [ref=e88]:
+      - heading "它会陪你做什么" [level=2] [ref=e89]
+      - paragraph [ref=e90]: 你打字，它跟着敲；你动鼠标，它转过头看。
+      - list [ref=e91]:
+        - listitem [ref=e92]:
+          - heading "全键无冲，游戏内也能跟手" [level=3] [ref=e97]
+          - paragraph [ref=e98]: 同时按下多个按键也不会漏掉，游戏里的组合键和长按同样跟得上。
+        - listitem [ref=e99]:
+          - heading "2.5D 转头 + 捕猎大眼睛" [level=3] [ref=e104]
+          - paragraph [ref=e105]: 鼠标移到哪里，它的头就转到哪里。快速晃动鼠标，它会瞪圆眼睛，进入捕猎模式。
+        - listitem [ref=e106]:
+          - heading "黄柴犬 / 黑柴犬双皮肤" [level=3] [ref=e112]
+          - paragraph [ref=e113]: 首发自带黄柴（赤柴）和黑柴两种皮肤。
+        - listitem [ref=e114]:
+          - heading "极致轻量 + 100% 本地隐私" [level=3] [ref=e118]
+          - paragraph [ref=e119]: 键鼠信号只在本地内存里驱动动画与计数，不上传、不记录按键内容、不写日志。原生应用，代码开源，可以自行审计。
+    - region "下载 ShibaDog" [ref=e120]:
+      - heading "下载 ShibaDog" [level=2] [ref=e121]
+      - paragraph [ref=e122]: 免费，开源。下面标了 SHA-256 校验值的平台可以直接下载。
+      - note [ref=e123]:
+        - generic [ref=e126]:
+          - strong [ref=e127]: 提示：
+          - text: 部分平台的安装包还没发布，只有标了 SHA-256 校验值的平台可以下载
+      - generic [ref=e128]:
+        - article [ref=e129]:
+          - heading "macOS 通用版" [level=3] [ref=e130]
+          - paragraph [ref=e134]: 移植中，暂未提供下载
+          - paragraph [ref=e135]: 版本 v1.0.0 · 大小：待发布
+          - paragraph [ref=e136]:
+            - code [ref=e137]: ShibaDog-macOS-universal.zip
+        - article [ref=e138]:
+          - heading "Windows x64 单文件版" [level=3] [ref=e139]
+          - paragraph [ref=e143]: Windows 10 / 11，64 位
+          - paragraph [ref=e144]: 版本 v1.0.0 · 大小：2.1 MB
+          - paragraph [ref=e145]:
+            - code [ref=e146]: ShibaDog-Windows-x64.exe
+          - link "下载 Windows 版" [ref=e147] [cursor=pointer]:
+            - /url: downloads/ShibaDog-Windows-x64.exe
+          - generic [ref=e148]:
+            - generic [ref=e149]:
+              - generic [ref=e150]: SHA-256 校验值
+              - button "Windows 版 SHA-256 复制" [ref=e151] [cursor=pointer]:
+                - generic [ref=e152]: 复制
+            - code [ref=e153]: 53eded5455658cc1b132c10ed5eeef8f628244bb52bd78a8b02707a5fc6d543e
+        - article [ref=e154]:
+          - heading "Linux / 统信 UOS / 麒麟" [level=3] [ref=e155]
+          - paragraph [ref=e159]: .deb 安装包，按处理器架构选择
+          - paragraph [ref=e160]: 版本 v1.0.0
+          - list [ref=e161]:
+            - listitem [ref=e162]:
+              - paragraph [ref=e163]: amd64Intel、AMD 等 64 位处理器
+              - paragraph [ref=e164]: 安装包待发布
+              - paragraph [ref=e165]: 大小 待发布
+              - paragraph [ref=e166]:
+                - code [ref=e167]: ShibaDog-Linux-amd64.deb
+            - listitem [ref=e168]:
+              - paragraph [ref=e169]: arm64ARM 64 位处理器
+              - paragraph [ref=e170]: 安装包待发布
+              - paragraph [ref=e171]: 大小 待发布
+              - paragraph [ref=e172]:
+                - code [ref=e173]: ShibaDog-Linux-arm64.deb
+          - paragraph [ref=e174]:
+            - text: 不确定架构？在终端运行
+            - code [ref=e175]: dpkg --print-architecture
+            - text: 查看。
+    - region "安装指南" [ref=e176]:
+      - heading "安装指南" [level=2] [ref=e177]
+      - paragraph [ref=e178]: 按下面的步骤安装。命令框右侧的「复制」可以直接复制整条命令。
+      - group [ref=e180]:
+        - generic "Linux / 统信 UOS / 麒麟" [ref=e181] [cursor=pointer]
+        - list [ref=e188]:
+          - listitem [ref=e189]:
+            - paragraph [ref=e190]:
+              - text: 先确认处理器架构，输出
+              - code [ref=e191]: amd64
+              - text: 或
+              - code [ref=e192]: arm64
+              - text: ，对应下载同名安装包：
+            - generic [ref=e193]:
+              - code [ref=e195]: dpkg --print-architecture
+              - button "Linux 查看架构的命令 复制" [ref=e196] [cursor=pointer]:
+                - generic [ref=e197]: 复制
+          - listitem [ref=e198]:
+            - paragraph [ref=e199]:
+              - text: 安装 .deb 包。arm64 机型把文件名换成
+              - code [ref=e200]: ShibaDog-Linux-arm64.deb
+              - text: ：
+            - generic [ref=e201]:
+              - code [ref=e203]: sudo apt install ./ShibaDog-Linux-amd64.deb
+              - button "Linux 安装命令 复制" [ref=e204] [cursor=pointer]:
+                - generic [ref=e205]: 复制
+          - listitem [ref=e206]:
+            - paragraph [ref=e207]:
+              - text: Wayland 会话需要把当前用户加入
+              - code [ref=e208]: input
+              - text: 组，才能启用内核级输入监听：
+            - generic [ref=e209]:
+              - code [ref=e211]: sudo usermod -aG input $USER
+              - button "Linux 加入 input 组的命令 复制" [ref=e212] [cursor=pointer]:
+                - generic [ref=e213]: 复制
+            - paragraph [ref=e214]: 执行后注销并重新登录。
+          - listitem [ref=e215]:
+            - paragraph [ref=e216]: 安装完成后，从应用菜单启动 ShibaDog。
+    - region "常见问题" [ref=e217]:
+      - heading "常见问题" [level=2] [ref=e218]
+      - generic [ref=e219]:
+        - group [ref=e220]:
+          - generic "会记录按键吗？" [ref=e221] [cursor=pointer]
+        - group [ref=e224]:
+          - generic "Linux Wayland 如何开启监听？" [ref=e225] [cursor=pointer]
+        - group [ref=e228]:
+          - generic "如何更新？" [ref=e229] [cursor=pointer]
+        - group [ref=e232]:
+          - generic "支持哪些系统？" [ref=e233] [cursor=pointer]
+  - contentinfo [ref=e236]:
+    - generic [ref=e237]:
+      - paragraph [ref=e238]:
+        - text: ShibaDog 基于
+        - link "MIT License" [ref=e239] [cursor=pointer]:
+          - /url: https://github.com/jxf119/shibadog/blob/main/LICENSE
+        - text: 开源，由 南充裕普网络有限公司 维护。
+      - navigation "页脚链接" [ref=e240]:
+        - link "返回主站 www.ncyupu.com" [ref=e241] [cursor=pointer]:
+          - /url: https://www.ncyupu.com/
+        - link "GitHub 仓库 （在新标签页打开）" [ref=e242] [cursor=pointer]:
+          - /url: https://github.com/jxf119/shibadog
+          - text: GitHub 仓库
+          - generic [ref=e243]: （在新标签页打开）
+  - status [ref=e244]

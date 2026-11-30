@@ -10,9 +10,9 @@ WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 mkdir -p "$WORK/base/linux/src" "$WORK/base/shared" "$WORK/before" "$WORK/after"
 for f in CatRenderer.hpp CatPhysics.hpp KeyMap.hpp InputEngine.hpp; do
-    git -C "$ROOT" show "$BASE_COMMIT:linux/src/$f" > "$WORK/base/linux/src/$f"
+    git -c safe.directory="$ROOT" -C "$ROOT" show "$BASE_COMMIT:linux/src/$f" > "$WORK/base/linux/src/$f"
 done
-git -C "$ROOT" show "$BASE_COMMIT:shared/CoatPatterns.hpp" > "$WORK/base/shared/CoatPatterns.hpp"
+git -c safe.directory="$ROOT" -C "$ROOT" show "$BASE_COMMIT:shared/CoatPatterns.hpp" > "$WORK/base/shared/CoatPatterns.hpp"
 
 # Same optimisation level as linux/build.sh so floating-point contraction matches the shipped binary.
 read -r -a GTK <<< "$(pkg-config --cflags --libs gtk+-3.0 cairo)"

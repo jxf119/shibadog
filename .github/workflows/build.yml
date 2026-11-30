@@ -75,6 +75,14 @@ jobs:
             linux/ShibaDog-Linux-${{ matrix.arch }}.deb
             linux/ShibaDog-Linux-${{ matrix.tar_arch }}.tar.gz
 
+      # arm64 金样首次运行时在容器里记录（写入挂载的 $PWD），取回提交进仓库。
+      - name: Upload freshly recorded arm64 golden
+        if: matrix.arch == 'arm64' && hashFiles('tests/shiba-linux/golden-arm64.sha256') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: golden-arm64
+          path: tests/shiba-linux/golden-arm64.sha256
+
   # Windows 发布包：只在 tag（`v*`）时编译。编译行与 windows.yml 的 g++ 分支一致；链接行
   # 刻意不含 winhttp——缺它是更新器 / 皮肤工坊 / 官网代码保持删除的证明。
   # WR-01：windows-latest 镜像未必自带 C:\mingw64，本 job 按「镜像自带」写；真跑若因 mingw
