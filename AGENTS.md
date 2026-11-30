@@ -57,6 +57,8 @@ c++ -std=c++17 -O2 -I shared tests/skin-format/parse_test.cpp -o /tmp/parse_test
 - `tests/linux-render/render_poses.cpp` 是离屏渲染工具（不启动应用）；`-DKUROCAT_SKINSPEC` 切到新渲染器，用来和旧渲染器对比。
 - `tests/windows-render/main.cpp` 是 **Windows 专用**自检：本机能交叉编出来，但只能在真机跑（`ShibaDogSelfTest.exe --migrate-selftest`）。别在本机假装跑过。
 
+**Windows / macOS 端没有可跑的自动门禁**：`scripts/check-shiba-windows.sh` 与 `scripts/check-shiba-macos.sh` 的金样比对（`tests/windows-golden/golden.sha256` / `tests/macos-golden/golden.sha256`）和两端离屏工装（`tests/windows-render/main.cpp`、`tests/macos-render/main.swift`）都已就位，但金样哈希只能由真 Windows / 真 macOS 上一次人工确认过的出图录入，两端目前均未录制。改 `windows/src/CatRenderer.hpp` 或 `macos/Sources/CatRenderer.swift` 时**必须手动出图核对**（两端工装分别出 19 姿态 × 赤柴 / 黑柴共 38 帧，与 Linux 金样同口径），不能拿 Linux 的门禁当这两端的替代品。发布口径见 `RELEASE_NOTES.md`。
+
 ## 数据位置与兼容（两端口径必须一致）
 
 | 项 | 值 |

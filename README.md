@@ -1,6 +1,6 @@
 # ShibaDog 🐕
 
-一只会陪你打字的柴犬：免费、开源、原生的桌面柴犬桌宠，Linux 先行（Windows / macOS 移植中）。
+一只会陪你打字的柴犬：免费、开源、原生的桌面柴犬桌宠，三端齐发（Linux / Windows / macOS）。
 ShibaDog 是 [KuroCat](https://github.com/chanke17/KuroCat)（MIT）的柴犬版，沿用它的输入捕获、窗口和动画骨架，换成柴犬的脸、卷尾和两款皮肤。
 
 ## 它会做什么
@@ -16,15 +16,15 @@ ShibaDog 是 [KuroCat](https://github.com/chanke17/KuroCat)（MIT）的柴犬版
 
 | 平台 | 状态 |
 |---|---|
-| Linux / 统信 UOS / 银河麒麟 | 已落地，当前维护的端口 |
-| Windows | 移植中，代码暂不在本仓库 |
-| macOS | 移植中，代码暂不在本仓库 |
+| Linux / 统信 UOS / 银河麒麟 | 已支持 1.0.0 |
+| Windows 10 / 11 x64 | 已支持 1.0.0 |
+| macOS universal（Apple Silicon + Intel） | 已支持 1.0.0 |
 
-在 Windows 和 macOS 移植完成之前，不会发布这两个平台的安装包。这两端的代码（KuroCat 原版）和上游完整历史保存在参考分支 [`kurocat-v1.5.4`](https://github.com/jxf119/shibadog/tree/kurocat-v1.5.4)（对应上游 `102a086`），移植时从那里取回。
+三端代码都在 `main` 上（`linux/`、`windows/`、`macos/`），上游完整历史与 KuroCat 原版保留在参考分支 [`kurocat-v1.5.4`](https://github.com/jxf119/shibadog/tree/kurocat-v1.5.4)。Windows 与 macOS 两端的真机验收与金样基线情况见 [`RELEASE_NOTES.md`](RELEASE_NOTES.md)。
 
 ## 下载
 
-还没有正式发布包，发布后会放在 [GitHub Releases](https://github.com/jxf119/shibadog/releases)。
+发布后安装包放在 [GitHub Releases v1.0.0](https://github.com/jxf119/shibadog/releases/tag/v1.0.0)：Linux amd64 / arm64 的 `.deb` 与 `.tar.gz`、Windows x64 的 `ShibaDog.exe`、macOS universal 的 `ShibaDog.app.zip`。
 
 ## 从源码构建（Linux）
 
@@ -43,6 +43,29 @@ docker run --rm -v "$PWD":/w -w /w debian:buster bash -euo pipefail -c '
 Ubuntu 22.04 及更新系统上装好 `libgtk-3-dev libxi-dev` 后直接 `cd linux && ./build.sh` 也能编，但产物需要更新的 glibc，不能拿去给 UOS 或麒麟用。
 
 运行：`./shibadog`。Wayland 会话需要把当前用户加入 `input` 组才能监听键盘鼠标：`sudo usermod -aG input $USER`，然后重新登录。X11 会话不需要。
+
+## 从源码构建（Windows）
+
+在 Windows 上装了 MinGW-w64 后直接编译（产物单个 `ShibaDog.exe`，静态链接、无运行库依赖）：
+
+```bash
+windres windows/resource.rc -o resource.o
+g++ -std=c++17 -O2 -municode -DUNICODE -D_UNICODE -D_WIN32_WINNT=0x0601 -DWINVER=0x0601 \
+  -static windows/src/main.cpp resource.o -o ShibaDog.exe \
+  -luser32 -lgdi32 -lgdiplus -lshell32 -ladvapi32 -lwtsapi32 -lole32
+```
+
+完整命令与交叉编译口径见 [`AGENTS.md`](AGENTS.md)。
+
+## 从源码构建（macOS）
+
+需 Xcode Command Line Tools，直接跑打包脚本（产物 `macos/ShibaDog.app`，universal，ad-hoc 签名）：
+
+```bash
+bash macos/build.sh
+```
+
+首次打开需 `xattr -d com.apple.quarantine macos/ShibaDog.app` 或右键 → 打开；输入监控授权在重建后需重新授予，详见 [`RELEASE_NOTES.md`](RELEASE_NOTES.md)。
 
 ## 皮肤
 

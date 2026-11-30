@@ -26,7 +26,7 @@ ShibaDog：2026-11-28 起为独立仓库（基于 KuroCat `v1.5.4`），当前�
 
 | 优先级 | 事项 | 说明 |
 |---|---|---|
-| **P0** | 柴犬造型移植到 Windows / macOS | 两端均已移植：Windows（`windows/`，GDI+）与 macOS（`macos/`，CoreGraphics，Phase 4 完成）。**发版前真机验收未完成**（Windows 金样哈希未录、WIN-05 八条 UAT 未逐条回填；macOS 金样未录、MAC-05 八条 UAT 未逐条回填），见下方两条已知缺口 |
+| **P0** | 柴犬造型移植到 Windows / macOS | 两端均已移植：Windows（`windows/`，GDI+）与 macOS（`macos/`，CoreGraphics，Phase 4 完成）。**发版前真机验收未完成**（Windows 金样哈希未录、WIN-05 八条 UAT 未逐条回填；macOS 金样未录、MAC-05 八条 UAT 未逐条回填）——v1.0.0 发布说明已披露该端无回归门禁，见 `RELEASE_NOTES.md` |
 | **P0** | Windows / macOS 端改名与停用更新器 | 两端均已完成（程序名、数据目录、更新器 / 工坊 / 官网入口均已删除；macOS 一次性迁移照 Windows 实现，哨兵最后写）。版本号 5 处同步规则（铁律 4）仍然适用 |
 | **P1** | ⚠ 已知缺口 | **Windows 柴犬渲染没有金样基线**：`tests/windows-golden/golden.sha256` 未建立（38 帧哈希只能来自真 Windows 出图），`scripts/check-shiba-windows.sh` 无参模式在 `no golden yet` 处退出。改 `windows/src/CatRenderer.hpp` 目前没有任何自动门禁能拦住。 | Windows | 03-03 Task 1 用户决定跳过（2026-11-29，原话「纠结这个问题，直接通过」）。发版前须裁决：补录金样，或在 release notes 里说明该端无回归门禁 |
 | **P1** | ⚠ 已知缺口 | **WIN-05 八条真机 UAT 没有逐项结论**：只有用户一句「windows系统测试通过」。打字跟手 / 鼠标穿透 / 托盘菜单 / 开机自启 / 迁移自检 / 无联网 / 赤柴黑柴切换 / 旧 `.kurocat` 导入 八项未逐条回填。 | Windows | 同上，Phase 5 发版前需用户逐条确认，否则「已验收」这句在文档里站不住 |
@@ -141,6 +141,16 @@ ShibaDog：2026-11-28 起为独立仓库（基于 KuroCat `v1.5.4`），当前�
 构建脚本两处同步收口：`linux/build_deb.sh` 默认版本参数由 `1.1.0` 改为 `1.0.0`；
 `.github/workflows/build.yml` 的 `DEB_VER` 非标签兜底由占位 `1.2.0` 改为 `1.0.0`
 （标签 `v1.0.0` 时表达式本就推出 `1.0.0`，兜底只影响非标签构建）。
+
+**Phase 5 收口（REL-05 / REL-06，2026-11-30）**
+
+- **三端发布链路就绪**：`build.yml` 打 `v*` 标签时先跑 Linux 三项回归（rig / 柴犬金样 / 皮肤解析，
+  在 Debian 10 构建容器内）再出三端包——Linux amd64 + arm64 的 `.deb` / `.tar.gz`、Windows x64 的
+  `ShibaDog.exe`、macOS universal 的 `ShibaDog.app.zip`；发布说明正文走仓库根 `RELEASE_NOTES.md`
+  （`body_path`）。回归在 push main / PR / tag 都会跑，回归红则不发版。
+- **文档三端口径同步**：README 平台表三端均为「已支持 1.0.0」，补 Windows / macOS 源码构建小节；
+  AGENTS.md 测试清单补两端无自动门禁的说明；本文件 §〇 / §三 更新。§一 红线段落字节未动。
+- 依 D-13：本计划未 push、未打标签，CI 首次真实运行在 05-02 用户授权之后。
 
 ### `v0.1.0`（2026-11-28 · ShibaDog 首个开发版本，未发布）
 
