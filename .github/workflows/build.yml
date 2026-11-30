@@ -35,6 +35,10 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          # check-skins-linux.sh needs git show e30e0c1 (baseline commit) — checkout defaults
+          # to fetch-depth: 1, which would fail with "Invalid object name".
+          fetch-depth: 0
 
       - name: Build ShibaDog Linux binary, .deb and .tar.gz in Debian 10 (glibc 2.28)
         shell: bash
