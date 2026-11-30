@@ -8,6 +8,10 @@ on:
     branches: [ main ]
   workflow_dispatch:
 
+# D-13：本计划只写配置，本机不 push、不打标签——CI 首次真实运行发生在 05-02 用户授权
+# push/tag 之后。触发面：build-linux（含回归）在 push main / PR / tag 都会跑；Windows 与
+# macOS 两个 job 只挂在 tag（`v*`）上，日常 push/PR 不编译这两端。
+
 permissions:
   contents: write
 
@@ -36,7 +40,7 @@ jobs:
         shell: bash
         run: |
           DEB_VER="${GITHUB_REF_NAME#v}"
-          if [[ ! "$DEB_VER" =~ ^[0-9]+\.[0-9]+ ]]; then DEB_VER="1.2.0"; fi
+          if [[ ! "$DEB_VER" =~ ^[0-9]+\.[0-9]+ ]]; then DEB_VER="1.0.0"; fi
           docker run --rm -v "$PWD":/src -w /src \
             -e DEB_VER="$DEB_VER" -e TAR_ARCH="${{ matrix.tar_arch }}" -e SHIBADOG_MAX_GLIBC=2.28 \
             debian:buster bash -euo pipefail -c '
@@ -46,11 +50,17 @@ jobs:
                      -e "/buster-updates/d" /etc/apt/sources.list
               apt-get -o Acquire::Check-Valid-Until=false update -qq
               DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
-                g++ pkg-config libgtk-3-dev libcairo2-dev libx11-dev libxi-dev dpkg-dev binutils
+                g++ pkg-config libgtk-3-dev libcairo2-dev libx11-dev libxi-dev dpkg-dev binutils git
               cd linux
               chmod +x build.sh build_deb.sh install.sh uninstall.sh
               ./build.sh
               ./build_deb.sh "$DEB_VER"
+              # Linux 三项回归（REL-06）：回归红就不出包。三个脚本都在同一 Debian 10 容器里跑——
+              # check-shiba-linux.sh 的 PNG 金样锁 Cairo 1.16，check-skins-linux.sh 需要完整 git
+              # 历史（actions/checkout 未设 fetch-depth，已是完整克隆，这里不要改成浅克隆）。
+              bash -euo pipefail ../scripts/check-rig.sh
+              bash -euo pipefail ../scripts/check-shiba-linux.sh
+              bash -euo pipefail ../scripts/check-skins-linux.sh
               tar -czf "ShibaDog-Linux-${TAR_ARCH}.tar.gz" \
                 shibadog shibadog.desktop shibadog.svg install.sh uninstall.sh 安装说明.txt
             '
@@ -65,8 +75,57 @@ jobs:
             linux/ShibaDog-Linux-${{ matrix.arch }}.deb
             linux/ShibaDog-Linux-${{ matrix.tar_arch }}.tar.gz
 
+  # Windows 发布包：只在 tag（`v*`）时编译。编译行与 windows.yml 的 g++ 分支一致；链接行
+  # 刻意不含 winhttp——缺它是更新器 / 皮肤工坊 / 官网代码保持删除的证明。
+  # WR-01：windows-latest 镜像未必自带 C:\mingw64，本 job 按「镜像自带」写；真跑若因 mingw
+  # 缺失失败，不在本计划改编译链，05-02 由 fallback（本机 mingw 交叉编译后经 gh CLI 附到
+  # Release）处理。
+  build-windows:
+    runs-on: windows-latest
+    if: startsWith(github.ref, 'refs/tags/v')
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build ShibaDog.exe with the runner's MinGW-w64
+        shell: pwsh
+        run: |
+          $env:PATH = "C:\mingw64\bin;C:\msys64\mingw64\bin;$env:PATH"
+          windres windows/resource.rc -o resource.o
+          g++ -std=c++17 -O2 -municode -DUNICODE -D_UNICODE -D_WIN32_WINNT=0x0601 -DWINVER=0x0601 `
+            -static windows/src/main.cpp resource.o -o ShibaDog.exe `
+            -luser32 -lgdi32 -lgdiplus -lshell32 -ladvapi32 -lwtsapi32 -lole32
+
+      - name: Upload Windows artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: ShibaDog-Windows-x64
+          path: ShibaDog.exe
+
+  # macOS 发布包：只在 tag（`v*`）时构建。用 macos-14（arm64，钉死不跟 macos-latest）上
+  # runner 自带的 Xcode CLT 跑 macos/build.sh 出 universal 的 ShibaDog.app（ad-hoc 签名），
+  # 再打成 zip（-X 不存扩展属性，避免 XAttrs 进包）。
+  build-macos:
+    runs-on: macos-14
+    if: startsWith(github.ref, 'refs/tags/v')
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build ShibaDog.app (universal, ad-hoc signed)
+        run: bash macos/build.sh
+
+      - name: Zip the app bundle
+        run: cd macos && zip -r -X ../ShibaDog-macOS-universal.zip ShibaDog.app
+
+      - name: Upload macOS artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: ShibaDog-macOS-universal
+          path: ShibaDog-macOS-universal.zip
+
   release:
-    needs: build-linux
+    needs: [ build-linux, build-windows, build-macos ]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:
@@ -80,8 +139,11 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           generate_release_notes: true
+          body_path: RELEASE_NOTES.md
           files: |
             dist/ShibaDog-Linux-amd64.deb
             dist/ShibaDog-Linux-x86_64.tar.gz
             dist/ShibaDog-Linux-arm64.deb
             dist/ShibaDog-Linux-arm64.tar.gz
+            dist/ShibaDog-Windows-x64.exe
+            dist/ShibaDog-macOS-universal.zip
