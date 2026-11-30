@@ -64,6 +64,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
         if resolveDuplicateRunningCopies() { return }
+        // Migration first: CatSettings is a singleton whose init reads defaults, so a
+        // later copy of the old domain would leave the UI holding empty-domain values.
+        migrateFromKuroCatOnce()
 
         overlayWindow = OverlayWindow()
         overlayWindow.orderFrontRegardless()
@@ -868,6 +871,102 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
         }
         return body()
+    }
+
+    // MARK: - One-time migration from KuroCat (D-27, mirrors Windows D-08~D-11)
+
+    /// Runs once on first launch of the renamed build. Copies (never moves, never
+    /// overwrites) old skins/keyboards, the old defaults domain and the LaunchAgent
+    /// plist into ShibaDog's names; old data stays in place for a co-installed KuroCat.
+    /// Order invariant: files -> defaults -> auto-start -> sentinel.
+    func migrateFromKuroCatOnce(srcRoot: URL? = nil) {
+        let fm = FileManager.default
+        let home = (srcRoot ?? fm.homeDirectoryForCurrentUser)
+        let appSupport = home.appendingPathComponent("Library/Application Support", isDirectory: true)
+        let oldRoot = appSupport.appendingPathComponent("KuroCat", isDirectory: true)
+        let newRoot = appSupport.appendingPathComponent("ShibaDog", isDirectory: true)
+        let sentinel = newRoot.appendingPathComponent("skins/.kurocat-migrated")
+
+        guard let bundleID = Bundle.main.bundleIdentifier else { return }
+
+        // Step 1: skin files. Only when the old skins dir exists and we have not
+        // migrated yet; copyItem only when the target is absent (no overwrite).
+        let oldSkins = oldRoot.appendingPathComponent("skins", isDirectory: true)
+        if fm.fileExists(atPath: oldSkins.path), !fm.fileExists(atPath: sentinel.path) {
+            for sub in ["skins", "keyboards"] {
+                let oldDir = oldRoot.appendingPathComponent(sub, isDirectory: true)
+                let newDir = newRoot.appendingPathComponent(sub, isDirectory: true)
+                guard fm.fileExists(atPath: oldDir.path),
+                      let files = try? fm.contentsOfDirectory(at: oldDir, includingPropertiesForKeys: nil) else { continue }
+                try? fm.createDirectory(at: newDir, withIntermediateDirectories: true)
+                for f in files {
+                    let dst = newDir.appendingPathComponent(f.lastPathComponent)
+                    if !fm.fileExists(atPath: dst.path) {
+                        try? fm.copyItem(at: f, to: dst)
+                    }
+                }
+            }
+        }
+
+        // Step 2: defaults domain. Only when the new domain is still empty (not
+        // gated on the file sentinel — that one only covers the file step).
+        let newDomain = UserDefaults.standard.persistentDomain(forName: bundleID)
+        if newDomain == nil || newDomain!.isEmpty {
+            guard let oldDomain = UserDefaults.standard.persistentDomain(forName: "com.chanke.kurocat") else { return }
+            var migrated: [String: Any] = [:]
+            for (key, value) in oldDomain {
+                guard key.hasPrefix("KuroCat.") else { continue }        // skip unrelated keys
+                // the updater field is gone; its old key is never copied
+                if key.split(separator: ".").last == "SuppressAutoUpdatePrompt" { continue }
+                let newKey = "ShibaDog." + key.dropFirst("KuroCat.".count)
+                if UserDefaults.standard.object(forKey: newKey) != nil { continue } // never overwrite
+                if key == "KuroCat.CoatTheme" {
+                    if let raw = value as? String, let coat = CatCoatTheme(rawValue: raw),
+                       coat == .classicBlack || coat == .siamese || coat == .shorthair || coat == .orangeWhite {
+                        value = CatCoatTheme.shibaRed.rawValue   // cat-era coat clamps to shiba default
+                    }
+                }
+                if key == "KuroCat.EyeTheme" {
+                    if let raw = value as? String {
+                        value = EyeColorTheme.saved(raw).rawValue   // cat-era eyes clamp to warm amber
+                    }
+                }
+                migrated[newKey] = value
+            }
+            if !migrated.isEmpty {
+                UserDefaults.standard.setPersistentDomain(migrated, forName: bundleID)
+            }
+        }
+
+        // Step 3: auto-start plist. Rename semantics: write the new one only when
+        // the old one exists (user had auto-start on); delete the old after success.
+        // If the old plist is absent the user had turned auto-start off — do nothing.
+        let oldPlist = home.appendingPathComponent(
+            "Library/LaunchAgents/com.chanke.kurocat.plist")
+        if fm.fileExists(atPath: oldPlist.path) {
+            let newPlist = home.appendingPathComponent(
+                "Library/LaunchAgents/\(bundleID).plist")
+            let plist: [String: Any] = [
+                "Label": bundleID,
+                "ProgramArguments": ["/usr/bin/open", "-a", Bundle.main.bundlePath],
+                "RunAtLoad": true,
+                "KeepAlive": false
+            ]
+            do {
+                try fm.createDirectory(at: newPlist.deletingLastPathComponent(), withIntermediateDirectories: true)
+                let data = try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0)
+                try data.write(to: newPlist, options: .atomic)
+                try? fm.removeItem(at: oldPlist)
+            } catch { /* leave both in place; next launch retries */ }
+        }
+
+        // Step 4: sentinel — written last, only after all three steps, and never
+        // when the old skins dir does not exist (a later KuroCat install must still
+        // be able to migrate, D-21).
+        if fm.fileExists(atPath: oldSkins.path) {
+            try? fm.createDirectory(at: sentinel.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try? Data().write(to: sentinel, options: .atomic)
+        }
     }
 
     // MARK: - Launch at Login (macOS LaunchAgent — works reliably for signed & ad-hoc builds)
