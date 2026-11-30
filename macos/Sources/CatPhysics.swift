@@ -1777,12 +1777,48 @@ struct SkinSpec {
         o.headSurface = .dome; o.shape.pawStagger = 0
         o.marks = CoatPatterns.orangeWhite.map(SkinSpec.skinMark) + tailRings(0xA57543)
         k.idleLegsTinted = false; s.idleLegsTinted = false; h.idleLegsTinted = false; o.idleLegsTinted = false
-        // Shiba shells (D-24): palettes are filled by 04-02; the .shiba renderStyle is what stops
-        // builtIn() silently falling back to the black cat in the meantime.
+        // ShibaDog's two coats: the standard body rig with the shiba face and curled tail.
+        let cream = SkinColor.hex(0xFBF4E6)
+        let dark = SkinColor.hex(0x1F1915)
         var red = SkinSpec(id: "builtin:4", name: "赤柴", builtIn: true)
         red.renderStyle = .shiba
+        red.palette.body = .hex(0xE0954A); red.palette.headBody = .hex(0xE0954A); red.palette.earOuter = .hex(0xE0954A); red.palette.tail = .hex(0xE0954A)
+        red.palette.belly = cream; red.palette.paws = cream; red.palette.legs = cream; red.palette.hindLeg = cream; red.palette.hindPaw = cream
+        red.palette.earInner = .hex(0xF4CBA2)
+        red.palette.nose = dark; red.palette.mouth = .hex(0x4A352A)
+        red.palette.iris = .hex(0x3B2416); red.palette.pupil = .hex(0x150F0B)
+        red.palette.crease = .hex(0x8B8171, 0.42)
         var black = SkinSpec(id: "builtin:5", name: "黑柴", builtIn: true)
         black.renderStyle = .shiba
+        black.palette.body = .hex(0x27242B); black.palette.headBody = .hex(0x27242B); black.palette.earOuter = .hex(0x27242B); black.palette.tail = .hex(0x27242B)
+        black.palette.belly = cream; black.palette.paws = cream; black.palette.legs = cream; black.palette.hindLeg = cream; black.palette.hindPaw = cream
+        black.palette.earInner = .hex(0xC9965A)
+        black.palette.pointsMid = .hex(0xC9965A) // tan "bean" brows on a black coat
+        black.palette.nose = dark; black.palette.mouth = .hex(0x4A352A)
+        black.palette.iris = .hex(0x3B2416); black.palette.pupil = .hex(0x150F0B)
+        black.palette.crease = .hex(0xC9B79A, 0.42)
+        // Urajiro on the chest: a cream capsule from under the chin to the seat, 13 wide at the top and 25 at the bottom
+        // (body space, origin = seat anchor, y down).
+        func shibaChest(_ cream: SkinColor) -> SkinMark {
+            var m = SkinMark(space: .body, stroke: false, width: 0, color: cream, points: [])
+            for i in 0...24 {
+                let a = .pi * CGFloat(i) / 24.0
+                m.points.append(CGPoint(x: cos(a) * 25.0, y: -2.0 + sin(a) * 25.0))
+            }
+            for i in 0...24 {
+                let a = .pi * (1.0 + CGFloat(i) / 24.0)
+                m.points.append(CGPoint(x: cos(a) * 13.0, y: -54.0 + sin(a) * 13.0))
+            }
+            return m
+        }
+        red.marks.append(shibaChest(cream))
+        black.marks.append(shibaChest(cream))
+        for sh in [red, black] {
+            sh.shape.bodyWidth = 1.08; sh.shape.cheekFullness = 1.12; sh.shape.neckWidth = 1.10
+            sh.shape.earSize = 0.82; sh.shape.earPointiness = 1.15; sh.shape.earSpacing = 1.12; sh.shape.earBaseWidth = 1.30
+            sh.shape.tailThickness = 1.5
+            sh.idleLegsTinted = false
+        }
         return [.classicBlack: k, .siamese: s, .shorthair: h, .orangeWhite: o,
                 .shibaRed: red, .shibaBlack: black]
     }()
