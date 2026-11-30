@@ -2359,6 +2359,35 @@ enum CatRenderer {
         return TailCurve(root: root, c1: c1, c2: c2, tip: tip, thickness: skin.shape.tailThickness)
     }
 
+    /// ShibaDog's tail: a thick sickle curl rising behind the right shoulder, swaying around its root.
+    /// Blends onto the reaching cat curve while the tail types (tailTyping) or the pet lies down, so
+    /// those animations are untouched. Drawn behind the body, so only the part outside the silhouette
+    /// shows. Mirrors Linux shibaTailCurve (:2128-2165).
+    private static func shibaTailCurve(_ reach: TailCurve, _ physics: CatPhysics) -> TailCurve {
+        let lie = max(0, min(1, physics.lieIntensity.value))
+        var t = max(max(0, min(1, physics.tailTyping.value)), lie * lie * (3.0 - 2.0 * lie))
+        t = t * t * (3.0 - 2.0 * t)
+        let hunt = max(0, min(1, physics.huntIntensity.value))
+        let agility = max(0, min(1, physics.tailAgility.value))
+        let a = sin(physics.tailPhase) * (0.16 + hunt * 0.12 + agility * 0.10)
+        let c = cos(a), s = sin(a)
+        // kx[3] = [50.0, 64.0, 22.0], ky[3] = [-6.0, -62.0, -70.0] — verbatim from Linux :2141
+        let kx: [CGFloat] = [50.0, 64.0, 22.0]
+        let ky: [CGFloat] = [-6.0, -62.0, -70.0]
+        var r = reach
+        for i in 0..<3 {
+            let cx = reach.root.x + kx[i] * c - ky[i] * s
+            let cy = reach.root.y + kx[i] * s + ky[i] * c
+            let sx = i == 0 ? reach.c1.x : (i == 1 ? reach.c2.x : reach.tip.x)
+            let sy = i == 0 ? reach.c1.y : (i == 1 ? reach.c2.y : reach.tip.y)
+            r = TailCurve(root: r.root, c1: i == 0 ? CGPoint(x: around(cx, sx, t), y: around(cy, sy, t)) : r.c1,
+                         c2: i == 1 ? CGPoint(x: around(cx, sx, t), y: around(cy, sy, t)) : r.c2,
+                         tip: i == 2 ? CGPoint(x: around(cx, sx, t), y: around(cy, sy, t)) : r.tip,
+                         thickness: r.thickness)
+        }
+        return r
+    }
+
     // MARK: - Monster Hunter Dazed Cat Special Renderer (renderStyle == .dazed)
 
     private static func dazedColor(_ hex: Int, alpha: CGFloat = 1.0) -> CGColor {
@@ -2803,12 +2832,14 @@ enum CatRenderer {
 
     private static func drawTail(in ctx: CGContext, seatX: CGFloat, seatY: CGFloat, physics: CatPhysics, skin: SkinSpec, outlineOnly: Bool = false) {
         let srgb = usesSRGB(skin)
-        let curve = tailCurve(seatX: seatX, seatY: seatY, physics: physics, skin: skin)
+        var curve = tailCurve(seatX: seatX, seatY: seatY, physics: physics, skin: skin)
+        if skin.renderStyle == .shiba { curve = shibaTailCurve(curve, physics) }
         let awakeTailWidth = (skin.renderStyle == .dazed) ? 13.0 : (build(skin).tailWidth * skin.shape.tailThickness)
         let lie = max(0, min(1, physics.lieIntensity.value))
         let lieS = lie * lie * (3.0 - 2.0 * lie)
         let sharedSleep = ["builtin:0", "builtin:1", "builtin:2", "builtin:3"].contains(skin.id) ? lieS : 0
-        let width = awakeTailWidth + (standardBuild.tailWidth - awakeTailWidth) * sharedSleep
+        var width = awakeTailWidth + (standardBuild.tailWidth - awakeTailWidth) * sharedSleep
+        if skin.renderStyle == .shiba { width *= 1.25 } // fluffy curl, thicker than a cat tail
 
         ctx.saveGState()
         if outlineOnly {
@@ -3382,6 +3413,25 @@ enum CatRenderer {
         return (CGPoint(x: x1, y: y2), z2)
     }
 
+    // MARK: - ShibaDog face (renderStyle "shiba")
+    // Drawn in the same head transform as drawHeadFeatures; every anchor goes through
+    // projectHead3D so the markings turn with the head instead of sliding across it.
+
+    /// Closed Catmull-Rom spline through p, as cubic Bezier segments — mirrors Linux closedSmoothPath.
+    private static func closedSmoothPath(_ path: CGMutablePath, _ p: [CGPoint]) {
+        let n = p.count
+        path.move(to: p[0])
+        for i in 0..<n {
+            let p0 = p[(i + n - 1) % n], p1 = p[i], p2 = p[(i + 1) % n], p3 = p[(i + 2) % n]
+            path.addCurve(
+                to: p2,
+                control1: CGPoint(x: p1.x + (p2.x - p0.x) / 6, y: p1.y + (p2.y - p0.y) / 6),
+                control2: CGPoint(x: p2.x - (p3.x - p1.x) / 6, y: p2.y - (p3.y - p1.y) / 6)
+            )
+        }
+        path.closeSubpath()
+    }
+
     // MARK: - 2.5D Ears Layer (drawn behind unified silhouette so seal-point ears emerge organically!)
 
     private static func drawEarsLayer(
@@ -3556,6 +3606,12 @@ enum CatRenderer {
             return
         }
 
+        if skin.renderStyle == .shiba {
+            drawShibaHeadFeatures(in: ctx, physics: physics, yawRad: yawRad, pitchRad: pitchRad, skin: skin, scruffStartle: scruffStartle, scruffWide: scruffWide)
+            ctx.restoreGState()
+            return
+        }
+
         // 1. 3D-Projected Eyes with authentic spherical foreshortening & parallax!
         drawEye3D(in: ctx, isLeft: true, yawRad: yawRad, pitchRad: pitchRad, physics: physics, eyeTheme: eyeTheme, skin: skin, scruffStartle: scruffStartle, scruffWide: scruffWide, overrideSkinIris: overrideSkinIris)
         drawEye3D(in: ctx, isLeft: false, yawRad: yawRad, pitchRad: pitchRad, physics: physics, eyeTheme: eyeTheme, skin: skin, scruffStartle: scruffStartle, scruffWide: scruffWide, overrideSkinIris: overrideSkinIris)
@@ -3623,6 +3679,149 @@ enum CatRenderer {
         }
 
         ctx.restoreGState()
+    }
+
+    /// Small dark almond eye. Hunting mode ("big eyes") grows the eye and highlights; lid states close
+    /// from the top exactly like the cat eye; fully shut eyes collapse to a single arc.
+    private static func drawShibaEye(
+        in ctx: CGContext,
+        sign: CGFloat,
+        yawRad: CGFloat,
+        pitchRad: CGFloat,
+        physics: CatPhysics,
+        skin: SkinSpec,
+        bean: SkinColor,
+        scruffStartle: CGFloat,
+        scruffWide: CGFloat
+    ) {
+        let iris: SkinColor = skin.palette.iris ?? SkinColor.hex(0x3B2416)
+        let pupil: SkinColor = skin.palette.pupil ?? SkinColor.hex(0x150F0B)
+        let proj = projectHead3D(x: sign * 17.6, y: -3.0, z: 27.5, yawRad: yawRad, pitchRad: pitchRad)
+        let eyeNormal = yawRad + sign * 0.34
+        let foreX = max(0.64, min(1.06, cos(eyeNormal) / cos(0.34)))
+        let foreY = max(0.78, min(1.03, cos(pitchRad * 0.85)))
+        let hunt = max(0, min(1, max(physics.huntIntensity.value, scruffWide * 0.94)))
+        let rx = 7.6 + hunt * 2.6, ry = 7.1 + hunt * 3.4
+        let happy = physics.isHappyClosedEyes
+        let asleep = physics.sleepiness > 0.62 && scruffStartle < 0.15
+        var shut = max(physics.effectiveEyeClosure, physics.isBlissfulSquint ? 0.55 : 0)
+        shut = max(shut, happy ? 1.0 : 0.0, asleep ? 1.0 : 0.0, max(0, min(1, scruffStartle)) * 0.4)
+
+        ctx.saveGState()
+        ctx.translateBy(x: proj.pt.x, y: proj.pt.y)
+        ctx.scaleBy(x: foreX, y: foreY)
+        if shut >= 1.0 {
+            let depth = happy ? 5.6 : (asleep ? 3.0 : 0.8)
+            ctx.setStrokeColor(sc(iris, skin).cgColor)
+            ctx.setLineWidth(2.1)
+            ctx.setLineCap(.round)
+            ctx.move(to: CGPoint(x: -rx * 0.9, y: 0.2))
+            ctx.addQuadCurve(to: CGPoint(x: rx * 0.9, y: 0.2), control: CGPoint(x: 0, y: 0.2 + depth))
+            ctx.strokePath()
+            ctx.restoreGState()
+            return
+        }
+        // On a black coat the dark eye needs a tan rim to read against the fur.
+        let headCol = skin.palette.headBody ?? skin.palette.body
+        if headCol.luminance < 0.28 {
+            ctx.setStrokeColor(sc(bean, 0.75, skin).cgColor)
+            ctx.setLineWidth(1.3)
+            ctx.fillEllipse(in: CGRect(x: -(rx + 0.7), y: -(ry + 0.7), width: (rx + 0.7) * 2, height: (ry + 0.7) * 2))
+            ctx.strokePath()
+        }
+        ctx.saveGState()
+        ctx.addEllipse(in: CGRect(x: -rx, y: -ry, width: rx * 2, height: ry * 2))
+        ctx.clip()
+        if shut > 0 {
+            // Lid closes from the top: clip away the top `shut` share of the opening.
+            ctx.clip(to: CGRect(x: -rx - 2, y: -ry + 2 * ry * shut, width: rx * 2 + 4, height: ry * 2 * (1 - shut)))
+        }
+        let gaze = physics.eyeGaze.point
+        ctx.setFillColor(sc(iris, skin).cgColor)
+        ctx.fillEllipse(in: CGRect(x: -rx, y: -ry, width: rx * 2, height: ry * 2))
+        let pupilRx = rx * (0.70 + hunt * 0.2), pupilRy = ry * (0.72 + hunt * 0.2)
+        ctx.setFillColor(sc(pupil, skin).cgColor)
+        ctx.fillEllipse(in: CGRect(x: gaze.x * 1.7 - pupilRx, y: gaze.y * 1.2 - pupilRy, width: pupilRx * 2, height: pupilRy * 2))
+        let gl = 2.0 + hunt * 1.0
+        ctx.setFillColor(NSColor(calibratedRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.95).cgColor)
+        ctx.fillEllipse(in: CGRect(x: -rx * 0.30 - gl, y: -ry * 0.34 - gl, width: gl * 2, height: gl * 2))
+        if hunt > 0.2 {
+            ctx.setFillColor(NSColor(calibratedRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.8 * hunt).cgColor)
+            ctx.fillEllipse(in: CGRect(x: rx * 0.30 - 1.0, y: ry * 0.26 - 1.0, width: 2.0, height: 2.0))
+        }
+        ctx.restoreGState()
+        ctx.restoreGState()
+    }
+
+    /// ShibaDog face: cream muzzle mask, bean brows, eyes, nose, mouth (Task 1 slice: mask + brows first).
+    private static func drawShibaHeadFeatures(
+        in ctx: CGContext,
+        physics: CatPhysics,
+        yawRad: CGFloat,
+        pitchRad: CGFloat,
+        skin: SkinSpec,
+        scruffStartle: CGFloat,
+        scruffWide: CGFloat
+    ) {
+        let mask: SkinColor = skin.palette.belly ?? SkinColor.hex(0xFBF4E6)
+        // pointsMid doubles as the tan "bean" brow colour on a shiba; unset means the same cream as the muzzle.
+        let bean: SkinColor = skin.palette.pointsMid ?? mask
+        let hp: (CGFloat, CGFloat) -> CGPoint = { x, y in projectHead3D(x: x, y: y, z: 27.0, yawRad: yawRad, pitchRad: pitchRad).pt }
+
+        // Urajiro: white muzzle widening into both cheeks, ending just under the eyes.
+        // Table mirrors Linux :2991-2995 verbatim.
+        let muzzle: [(CGFloat, CGFloat)] = [
+            (0, 0.6), (9, 0.9), (19, 1.8), (27, 4.6), (31, 10.5), (28.5, 17.5), (21, 22.8), (10, 25.6),
+            (0, 25.9), (-10, 25.6), (-21, 22.8), (-28.5, 17.5), (-31, 10.5), (-27, 4.6), (-19, 1.8), (-9, 0.9),
+        ]
+        let maskPts = muzzle.map { hp($0.0, $0.1) }
+        let muzzlePath = CGMutablePath()
+        closedSmoothPath(muzzlePath, maskPts)
+        ctx.setFillColor(sc(mask, skin).cgColor)
+        ctx.addPath(muzzlePath)
+        ctx.fillPath()
+
+        for sign: CGFloat in [-1.0, 1.0] {
+            let b = hp(sign * 14.8, -13.2)
+            ctx.saveGState()
+            ctx.translateBy(x: b.x, y: b.y)
+            ctx.rotate(by: sign * -0.35)
+            ctx.setFillColor(sc(bean, skin).cgColor)
+            ctx.fillEllipse(in: CGRect(x: -3.9, y: -2.7, width: 3.9 * 2, height: 2.7 * 2))
+            ctx.restoreGState()
+            drawShibaEye(in: ctx, sign: sign, yawRad: yawRad, pitchRad: pitchRad, physics: physics, skin: skin, bean: bean, scruffStartle: scruffStartle, scruffWide: scruffWide)
+        }
+
+        let nose = projectHead3D(x: 0, y: 8.3, z: 29.0, yawRad: yawRad, pitchRad: pitchRad).pt
+        ctx.setFillColor(sc(skin.palette.nose ?? SkinColor.hex(0x1F1915), skin).cgColor)
+        let nosePath = CGMutablePath()
+        nosePath.move(to: CGPoint(x: nose.x - 3.3, y: nose.y - 1.5))
+        nosePath.addQuadCurve(to: CGPoint(x: nose.x + 3.3, y: nose.y - 1.5), control: CGPoint(x: nose.x, y: nose.y - 2.9))
+        nosePath.addQuadCurve(to: CGPoint(x: nose.x, y: nose.y + 2.3), control: CGPoint(x: nose.x + 2.6, y: nose.y + 1.3))
+        nosePath.addQuadCurve(to: CGPoint(x: nose.x - 3.3, y: nose.y - 1.5), control: CGPoint(x: nose.x - 2.6, y: nose.y + 1.3))
+        nosePath.closeSubpath()
+        ctx.addPath(nosePath)
+        ctx.fillPath()
+
+        if let mouthColor = skin.palette.mouth, mouthColor.a >= 0.01, physics.yawnAmount < 0.15 {
+            let mTop = projectHead3D(x: 0, y: 10.6, z: 28.9, yawRad: yawRad, pitchRad: pitchRad).pt
+            let mMid = projectHead3D(x: 0, y: 13.2, z: 28.6, yawRad: yawRad, pitchRad: pitchRad).pt
+            let mL = projectHead3D(x: -4.8, y: 12.4, z: 28.4, yawRad: yawRad, pitchRad: pitchRad).pt
+            let mR = projectHead3D(x: 4.8, y: 12.4, z: 28.4, yawRad: yawRad, pitchRad: pitchRad).pt
+            ctx.setStrokeColor(sc(mouthColor, skin).cgColor)
+            ctx.setLineWidth(1.05)
+            ctx.setLineCap(.round)
+            ctx.move(to: mTop)
+            ctx.addLine(to: mMid)
+            ctx.move(to: mMid)
+            ctx.addQuadCurve(to: mL, control: CGPoint(x: (mMid.x + mL.x) * 0.5, y: mMid.y + 1.8))
+            ctx.move(to: mMid)
+            ctx.addQuadCurve(to: mR, control: CGPoint(x: (mMid.x + mR.x) * 0.5, y: mMid.y + 1.8))
+            ctx.strokePath()
+        }
+        if physics.yawnAmount > 0.03 {
+            drawYawnMouth(in: ctx, yawRad: yawRad, pitchRad: pitchRad, yawn: physics.yawnAmount, skin: skin)
+        }
     }
 
     private static func drawYawnMouth(in ctx: CGContext, yawRad: CGFloat, pitchRad: CGFloat, yawn: CGFloat, skin: SkinSpec) {
