@@ -126,6 +126,22 @@ ShibaDog：2026-11-28 起为独立仓库（基于 KuroCat `v1.5.4`），当前�
 4. ~~版本号 `Resources/Info.plist` 改为 `1.0.0`~~ ✓（`CFBundleShortVersionString` 1.0.0 / `CFBundleVersion` 100）
 5. ~~保留 `Copyright (c) 2026 chanke17 (MIT License)`~~ ✓（`LICENSE` 与版权行保留不动）
 
+**Phase 5 版本核对（REL-01，2026-11-30）**
+
+五处版本号逐处 grep 核对，全部已是 `1.0.0`，无一需要改动：
+
+| 位置 | 文件:行 | 现值 |
+|---|---|---|
+| Linux 版本串 | `linux/src/main.cpp:38`（`SHIBADOG_VERSION_STR`） | `1.0.0` |
+| Windows 版本串 | `windows/src/main.cpp:53`（`APP_VERSION`） | `1.0.0` |
+| Windows 资源版本 | `windows/resource.rc:4-5,22,27`（`FILEVERSION` / `PRODUCTVERSION` / `FileVersion` / `ProductVersion`） | `1,0,0,0` / `1.0.0.0` |
+| Windows manifest 版本 | `windows/app.manifest:3`（`assemblyIdentity version`） | `1.0.0.0` |
+| macOS bundle 版本 | `macos/Resources/Info.plist:65`（`CFBundleShortVersionString`） | `1.0.0` |
+
+构建脚本两处同步收口：`linux/build_deb.sh` 默认版本参数由 `1.1.0` 改为 `1.0.0`；
+`.github/workflows/build.yml` 的 `DEB_VER` 非标签兜底由占位 `1.2.0` 改为 `1.0.0`
+（标签 `v1.0.0` 时表达式本就推出 `1.0.0`，兜底只影响非标签构建）。
+
 ### `v0.1.0`（2026-11-28 · ShibaDog 首个开发版本，未发布）
 
 - fork 自 KuroCat v1.5.4；柴犬造型与赤柴 / 黑柴皮肤（Linux 端）；改名 ShibaDog；移除应用内更新器与皮肤工坊入口。详见第〇节。
