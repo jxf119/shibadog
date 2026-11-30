@@ -54,3 +54,7 @@ There is no "run one test" switch: each script is the unit. To look at a single 
 - **PNG goldens are Cairo-version locked.** `check-shiba-linux.sh` belongs in the Debian 10 image; `--update` only after an intentional appearance change.
 - **Coat ids are fixed:** `ShibaRed = 4`, `ShibaBlack = 5`, and only those two are offered in the UI. The cat coats stay compiled because `CatRenderer` still passes `CatCoatTheme::Shorthair` / `OrangeWhite` around; legacy `CoatTheme` values 0–3 are coerced to `ShibaRed` on load.
 - **Nothing runs on Wine, and nothing is pushed or tagged** — Windows behaviour is only ever verified by the user on a real machine.
+
+## Runtime environment
+
+- Docker 环境与重内存任务（容器构建、apt 安装、大型编译）一律在指定的虚拟机服务器上运行，禁止在开发本机（Ubuntu，192.168.10.200）本地部署，以降低开发主机内存占用；本机只跑轻量检查。
