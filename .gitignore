@@ -4,3 +4,6 @@ linux/*.deb
 linux/*.tar.gz
 *.log
 .planning/
+
+# Playwright MCP scratch output
+.playwright-mcp/
