@@ -1,0 +1,44 @@
+# ShibaDog Render (macOS, manual)
+#
+# 手动触发才跑（on: workflow_dispatch）——本轮不 push、不打 tag（D-29/D-30）。
+# job 在 macos-14（arm64，钉死不跟 macos-latest）上：runner 自带 Xcode CLT 编
+# macos/build.sh 的 ShibaDog.app（ad-hoc 签名路径已唯一化），再跑
+# scripts/check-shiba-macos.sh 出 38 帧渲染并比对金样。
+#
+# 跨机器比对暂不做阻断门禁（continue-on-error）：CoreGraphics 输出跨架构 /
+# 跨 macOS 版本不保证逐字节一致，金样在同一台机器上录与验；CI runner 与录
+# 金样的机器可能差一个版本/架构。第一次真跑通过后，把比对步骤升级为门禁。
+# 同 windows.yml 的口径。
+name: ShibaDog Render (macOS, manual)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  render:
+    runs-on: macos-14
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Toolchain check
+        run: swiftc --version && xcodebuild -version | head -1
+
+      - name: Build app (ad-hoc signed)
+        run: bash macos/build.sh
+
+      - name: Render 38 frames
+        run: bash scripts/check-shiba-macos.sh --render-only "$RUNNER_TEMP/frames"
+
+      - name: Compare against golden baseline (non-blocking until first real run)
+        continue-on-error: true
+        run: bash scripts/check-shiba-macos.sh
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: shiba-macos-frames
+          path: ${{ runner.temp }}/frames
+          retention-days: 7

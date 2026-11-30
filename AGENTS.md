@@ -4,16 +4,17 @@ ShibaDog 是 KuroCat（MIT）的柴犬版 fork，纯本地桌宠：**不得联�
 
 改代码、回退提交、发版之前先读 [docs/PRODUCT_PROGRESS.md](docs/PRODUCT_PROGRESS.md) 的 §一「不可违背的产品铁律」（视觉/交互/性能红线）与 §二「待办进度」。
 
-## 平台现状（2026-11-29 实测）
+## 平台现状（2026-11-30 实测）
 
 | 端口 | 位置 | 状态 |
 |---|---|---|
-| Linux | `linux/` | 唯一发布端，CI 构建 amd64 / arm64 `.deb` + `.tar.gz` |
-| Windows | `windows/`（**已在 `main`**） | 已改名 ShibaDog、毛色枚举对齐、删除联网面、一次性迁移；柴犬渲染与 38 帧金样在建 |
-| macOS | 仅 `origin/kurocat-v1.5.4` 分支 | 未取回 `main` |
+| Linux | `linux/` | 发布端，`build.yml` 在 `v*` 标签构建 amd64 / arm64 `.deb` + `.tar.gz` |
+| Windows | `windows/`（**已在 `main`**） | 已改名 ShibaDog、毛色枚举对齐、删除联网面、一次性迁移；金样哈希与八条真机 UAT 待发版前回填 |
+| macOS | `macos/`（**已在 `main`**） | Phase 4 移植完成：改名、删除联网面、CoreGraphics 柴犬脸与卷尾、`.shibadog` 双后缀、一次性迁移；金样哈希与八条真机 UAT 待发版前回填 |
 
-- `windows/` 只从 `origin/kurocat-v1.5.4` 取回 11 个文件 + 自建 `AudioMeterCompat.hpp`；**不取** `Sources/`、`Resources/`、根 `build.sh`、`homepage/`、`mcp/`、`smithery.yaml`、`lhm.plugin.json`。
-- CI 目前**只有** Linux 一个 job；在 Windows 端真机验收通过前，不要发布带 Windows 安装包的版本。
+- `windows/` 从 `origin/kurocat-v1.5.4` 取回 11 个文件 + 自建 `AudioMeterCompat.hpp`；**不取** `Sources/`、`Resources/`、根 `build.sh`、`homepage/`、`mcp/`、`smithery.yaml`、`lhm.plugin.json`。
+- `macos/` 从 `origin/kurocat-v1.5.4` 取回 9 个 Swift + `Resources/Info.plist` + `Resources/AppIcon.icns` + `build.sh`；同样**不取** `homepage/`、`mcp/`、`smithery.yaml`、`lhm.plugin.json`、参考分支的 CI。
+- CI 三端待命：`build.yml`（tag 发布 Linux）+ `windows.yml` / `macos.yml`（各只挂 `workflow_dispatch`、只出 38 帧渲染、从未运行）；两端真机验收通过前不要发布对应安装包。
 - `README.md` 的平台表和「Windows 代码不在本仓库」已落后于 `main`，改 README 时顺手修正。
 
 ## 构建

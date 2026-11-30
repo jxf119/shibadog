@@ -3,8 +3,8 @@
 > **所有 AI Agent 与开发者在修改代码、回退提交或发版前，必须先完整阅读本文档！**  
 > 每次完成功能改动、Bug 修复或版本发布后，必须同步更新本文档对应条目。
 
-最后更新：2026-11-28（KuroCat 当前最新线上版本：`v1.5.4`）
-ShibaDog：2026-11-28 起为独立仓库（基于 KuroCat `v1.5.4`），当前版本 `v0.1.0`（未发布），见第〇节。
+最后更新：2026-11-30（macOS 端移植完成，`macos/` 已在 main，CI 三端待命）
+ShibaDog：2026-11-28 起为独立仓库（基于 KuroCat `v1.5.4`），当前版本 `v1.0.0`（未发布），见第〇节。
 
 ---
 
@@ -19,14 +19,15 @@ ShibaDog：2026-11-28 起为独立仓库（基于 KuroCat `v1.5.4`），当前�
 - 皮肤文件扩展名改为 `.shibadog`（内容同 `.kurocat`，旧文件仍可导入）；导入目录 `~/.local/share/shibadog/skins`，配置目录 `~/.config/shibadog`。
 - 移除应用内更新器（上游会请求 kurocat-download 的 `version.json` 并下载替换程序），「获取更新」改为打开 GitHub Releases；移除皮肤工坊入口与官方主页链接。
 - 回归测试：`scripts/check-shiba-linux.sh`（76 帧金样哈希）。上游的 80 个猫渲染文件与干净 HEAD 逐字节一致（2026-11-28 实测，Ubuntu 26.04 宿主机 + Debian 10 容器）。
-- 独立仓库（2026-11-28）：历史重建为「一次导入提交 + ShibaDog 提交」；`main` 移出 KuroCat 官网 / 工坊 / 演示图 / MCP 与未移植的 Windows / macOS 代码；CI 分两个文件：`build.yml` 在打 `v*` 标签时构建 Linux amd64 / arm64 发布包，`windows.yml` 只挂 `workflow_dispatch` 手动触发、用 runner 自带的 MinGW 出 38 张渲染帧且不发版（本阶段从未运行）；`linux/`、`shared/` 清理前后逐字节一致。
+- 独立仓库（2026-11-28）：历史重建为「一次导入提交 + ShibaDog 提交」；`main` 移出 KuroCat 官网 / 工坊 / 演示图 / MCP 与未移植的 Windows / macOS 代码；`linux/`、`shared/` 清理前后逐字节一致。
+- CI 三端待命（2026-11-30）：`build.yml` 在打 `v*` 标签时构建 Linux amd64 / arm64 发布包；`windows.yml` 与 `macos.yml` 各只挂 `workflow_dispatch` 手动触发、只出 38 张渲染帧且不发版（从未运行）；macOS job 在 `macos-14` 上用 runner 自带 Xcode CLT 跑 `macos/build.sh` 与 `check-shiba-macos.sh`，跨机器金样比对暂非阻断（首次真跑通过后再升级门禁）。
 
 **待办**
 
 | 优先级 | 事项 | 说明 |
 |---|---|---|
-| **P0** | 柴犬造型移植到 Windows / macOS | Windows 端已移植（`windows/`，GDI+ 柴犬脸与卷尾，本机可交叉编译）；macOS 端代码仍只在参考分支 `kurocat-v1.5.4`，Phase 4 取回。两端完成前不发布对应安装包 |
-| **P0** | Windows / macOS 端改名与停用更新器 | Windows 端已完成（程序名与 `%APPDATA%\ShibaDog` 目录、更新器 / 工坊 / 官网入口均已删除）；macOS 端待 Phase 4。版本号 5 处同步规则（铁律 4）仍然适用 |
+| **P0** | 柴犬造型移植到 Windows / macOS | 两端均已移植：Windows（`windows/`，GDI+）与 macOS（`macos/`，CoreGraphics，Phase 4 完成）。**发版前真机验收未完成**（Windows 金样哈希未录、WIN-05 八条 UAT 未逐条回填；macOS 金样未录、MAC-05 八条 UAT 未逐条回填），见下方两条已知缺口 |
+| **P0** | Windows / macOS 端改名与停用更新器 | 两端均已完成（程序名、数据目录、更新器 / 工坊 / 官网入口均已删除；macOS 一次性迁移照 Windows 实现，哨兵最后写）。版本号 5 处同步规则（铁律 4）仍然适用 |
 | **P1** | ⚠ 已知缺口 | **Windows 柴犬渲染没有金样基线**：`tests/windows-golden/golden.sha256` 未建立（38 帧哈希只能来自真 Windows 出图），`scripts/check-shiba-windows.sh` 无参模式在 `no golden yet` 处退出。改 `windows/src/CatRenderer.hpp` 目前没有任何自动门禁能拦住。 | Windows | 03-03 Task 1 用户决定跳过（2026-11-29，原话「纠结这个问题，直接通过」）。发版前须裁决：补录金样，或在 release notes 里说明该端无回归门禁 |
 | **P1** | ⚠ 已知缺口 | **WIN-05 八条真机 UAT 没有逐项结论**：只有用户一句「windows系统测试通过」。打字跟手 / 鼠标穿透 / 托盘菜单 / 开机自启 / 迁移自检 / 无联网 / 赤柴黑柴切换 / 旧 `.kurocat` 导入 八项未逐条回填。 | Windows | 同上，Phase 5 发版前需用户逐条确认，否则「已验收」这句在文档里站不住 |
 | **P1** | 伸懒腰、舔爪 两个行为 | 上游没有；需在物理层加状态并在三端渲染 |
@@ -106,16 +107,24 @@ ShibaDog：2026-11-28 起为独立仓库（基于 KuroCat `v1.5.4`），当前�
 - **单实例接管的版本比较有个坑**：`--takeover` 之外的接管条件是 `runningVersion < myVersion`（`versionToNumber`，`1.5.4 → 154`、`1.0.0 → 100`）。机器上如果还挂着旧 `1.5.4`，启动 `1.0.0` 会判定自己更旧，只唤出旧实例然后退出，看起来像「新版没启动」。已在交付包 README 写明：先从托盘退出旧版，或运行 `ShibaDog.exe --takeover`。
 
 - **Windows 端移植（Phase 3）**：`windows/` 已能交叉编出 `ShibaDog.exe`（GDI+ 柴犬脸与卷尾、程序名与 `%APPDATA%\ShibaDog` 一次性迁移），离屏工装 `tests/windows-render/main.cpp` 出 19 姿态 × 赤柴 / 黑柴共 38 帧。金样哈希 `tests/windows-golden/golden.sha256` 与 WIN-05 八条真机 UAT 尚未完成——哈希只能来自真 Windows 上一次人工确认过的出图（D-03），本机没有 Windows 也不用 Wine（D-14）。Windows 的 CI job 写在 `.github/workflows/windows.yml`，只挂手动触发、本阶段从未运行（D-13）。未发版、未推送、版本号维持 `1.0.0`。
+- **macOS 端移植（Phase 4）**：`macos/` 从参考分支取回 11 个文件并改名 ShibaDog（程序名、`com.jxf119.shibadog` bundle id、`ShibaDog.*` defaults 键、LaunchAgent 改名），CoreGraphics 柴犬脸与卷尾（`SkinRenderStyle.shiba`、`drawShibaHeadFeatures`、`shibaTailCurve`，几何逐字照 Linux），两套内置皮肤，赤柴 / 黑柴毛色菜单与三项瞳色收口（D-24），`.shibadog` 双后缀，一次性迁移（copy-only、哨兵最后写，D-27）。离屏工装 `tests/macos-render/main.swift` 与 `scripts/check-shiba-macos.sh` 就位；金样 `tests/macos-golden/golden.sha256` 按 D-26 由用户在 Mac 上一次出图入库（**尚未录制**）；MAC-05 八条真机 UAT 待发版前逐条回填。CI job 写在 `.github/workflows/macos.yml`，只挂手动触发、从未运行（D-29/D-30）。未发版、未推送。
 
-**待 macOS 同步（Phase 4 取回 `kurocat-v1.5.4` 分支代码时一次性做完）**
+  **macOS 安装说明（首次真机使用前必读）**
+  - 构建：`bash macos/build.sh`（需 Xcode Command Line Tools；产物 `ShibaDog.app`，universal，ad-hoc 签名）
+  - 首次打开：`xattr -d com.apple.quarantine macos/ShibaDog.app` 或右键 → 打开（隔离的 ad-hoc app 会被 Gatekeeper 拦；公证是 Phase 5 的事）
+  - **输入监控**：System Settings → Privacy & Security → Input Monitoring 加入 ShibaDog；**每次重新签名（重建）后必须重新授权一次**——ad-hoc cdhash 每次都变，TCC 授权绑定签名
+  - bundle id 是 `com.jxf119.shibadog`：旧 KuroCat 的授权不迁移（预期行为，不是 bug）
+  - 自启：托盘勾选后写 `~/Library/LaunchAgents/com.jxf119.shibadog.plist`；迁移会把旧 KuroCat 的自启项改名搬过来（旧 plist 删除——A1 语义，真机 UAT 时确认）
 
-macOS 的 Swift 源码不在 `main` 上，本轮无法同步修改；取回后须逐条对照：
+**macOS 同步清单（Phase 4 已于 2026-11-30 逐条完成）**
 
-1. `Sources/` 里的右键菜单项「摸猫」改为「撸狗」（对应 Swift 的 `NSMenuItem` 标签）。
-2. 瞳色下拉删到只剩 `琥珀金瞳 / 冰晶浅蓝 / 柔和琥珀` 三项，索引走同一份表；`CatSettings` 读取旧值时把猫时代三色归一到 `WarmAmber`（Windows 独有的 `OliveGold` 同样归一，若该端也定义了这个值）。
-3. 互动复选框文案改为「撸狗互动与摇尾特效」，宠物计数行改为「撸狗」。
-4. 版本号 `Resources/Info.plist` + Swift 版本常量改为 `1.0.0`。
-5. 保留 `Resources/Info.plist` 里的 `Copyright (c) 2026 chanke17 (MIT License)`。
+~~macOS 的 Swift 源码不在 `main` 上，本轮无法同步修改；取回后须逐条对照~~ —— 五条全部完成：
+
+1. ~~`Sources/` 里的右键菜单项「摸猫」改为「撸狗」~~ ✓（`macos/Sources/AppDelegate.swift` 菜单文案）
+2. ~~瞳色下拉删到只剩 `琥珀金瞳 / 冰晶浅蓝 / 柔和琥珀` 三项~~ ✓（显式三列表，旧值读取即归一到 `WarmAmber`）
+3. ~~互动复选框文案改为「撸狗互动与摇尾特效」~~ ✓（设置窗口复选框与计数行）
+4. ~~版本号 `Resources/Info.plist` 改为 `1.0.0`~~ ✓（`CFBundleShortVersionString` 1.0.0 / `CFBundleVersion` 100）
+5. ~~保留 `Copyright (c) 2026 chanke17 (MIT License)`~~ ✓（`LICENSE` 与版权行保留不动）
 
 ### `v0.1.0`（2026-11-28 · ShibaDog 首个开发版本，未发布）
 
