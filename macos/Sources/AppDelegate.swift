@@ -1,0 +1,1479 @@
+import Foundation
+import AppKit
+import CoreAudio
+
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
+    private enum RenderCadence {
+        case paused
+        case fullscreenHidden // 2 Hz check while hidden behind a fullscreen app
+        case asleep           // 15 Hz adaptive cadence while sleeping
+        case idle             // 30 Hz adaptive cadence while awake at rest
+        case active           // 60 Hz full cadence during input or motion
+
+        var interval: TimeInterval {
+            switch self {
+            case .paused:           return 0
+            case .fullscreenHidden: return 0.5
+            case .asleep:           return 1.0 / 15.0
+            case .idle:             return 1.0 / 30.0
+            case .active:           return 1.0 / 60.0
+            }
+        }
+
+        var tolerance: TimeInterval {
+            switch self {
+            case .paused:           return 0
+            case .fullscreenHidden: return 0.15
+            case .asleep:           return 0.012
+            case .idle:             return 0.004
+            case .active:           return 0.002
+            }
+        }
+    }
+
+    private var statusItem: NSStatusItem!
+    private var overlayWindow: OverlayWindow!
+    private var renderTimer: Timer?
+    private var renderCadence: RenderCadence = .paused
+    private var windowWatchdogTimer: Timer?
+    private var lastFrameTime: CFTimeInterval = CACurrentMediaTime()
+    private var lastMusicCheckTime: CFTimeInterval = 0
+    private var musicAudioSustainedSince: CFTimeInterval = 0
+    private var cachedMusicPlaying: Bool = false
+    private let musicCheckQueue = DispatchQueue(label: "com.kurocat.musiccheck", qos: .utility)
+    private var lastFullscreenCheckTime: CFTimeInterval = 0
+    private var hiddenByFullscreen = false
+    private var screensAsleep = false
+    private var lastDemoKeyTime: CFTimeInterval = 0
+    private var isPetVisible = true
+    private var isHandingOverToNewerCopy = false
+    private var modalAlertDepth = 0
+    private var isPresentingModalAlert: Bool { modalAlertDepth > 0 }
+    private var dressingRoom: DressingRoomWindowController?
+    private var settingsWindow: SettingsWindowController?
+    private var skinManagerWindow: SkinBatchDeleteWindowController?
+
+    // MARK: - Hourly Announcement
+    private var minuteTimer: Timer?
+    private var lastAnnouncedHour: Int = -1
+
+    private var currentAppVersion: String {
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.4.7"
+    }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        NSApp.setActivationPolicy(.accessory)
+        if resolveDuplicateRunningCopies() { return }
+        // Migration first: CatSettings is a singleton whose init reads defaults, so a
+        // later copy of the old domain would leave the UI holding empty-domain values.
+        migrateFromKuroCatOnce()
+
+        overlayWindow = OverlayWindow()
+        overlayWindow.orderFrontRegardless()
+
+        let catView = overlayWindow.catView
+        catView.onRequestPermission = { [weak self] in
+            self?.openInputMonitoringSettings()
+        }
+        catView.onRightClickMenu = { [weak self] event in
+            guard let self else { return }
+            self.wakeToActive()
+            let menu = self.buildMenu()
+            NSMenu.popUpContextMenu(menu, with: event, for: self.overlayWindow.catView)
+        }
+        catView.onUserInteraction = { [weak self] in
+            self?.wakeToActive()
+        }
+        catView.onDropSkinFiles = { [weak self] urls in
+            for url in urls { self?.importDroppedFile(from: url) }
+        }
+
+        // Wire dual-layer InputEngine -> CatPhysics
+        let engine = InputEngine.shared
+        engine.onKeyDown = { [weak self] key in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.overlayWindow.catView.physics.triggerKeyDown(key)
+                self.wakeToActive()
+            }
+        }
+        engine.onMouseClick = { [weak self] button, isDown in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.overlayWindow.catView.physics.triggerMouseClick(button: button, isDown: isDown)
+                self.wakeToActive()
+            }
+        }
+        engine.start()
+
+        setupStatusItem()
+        updateStatusItemToolTip()
+        if isAutoStartEnabled() {
+            // Keep LaunchAgent path updated if user moved ShibaDog.app into /Applications
+            _ = setAutoStartEnabled(true)
+        }
+        observePowerNotifications()
+        startRenderLoop()
+        startWindowWatchdog()
+        startHourlyAnnouncement()
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        // Quitting during launch because a newer copy is running: leave its stats alone.
+        if isHandingOverToNewerCopy { return }
+        renderTimer?.invalidate()
+        renderTimer = nil
+        renderCadence = .paused
+        windowWatchdogTimer?.invalidate()
+        minuteTimer?.invalidate()
+        NSWorkspace.shared.notificationCenter.removeObserver(self)
+        InputEngine.shared.flushStats()
+        InputEngine.shared.stop()
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        false
+    }
+
+    // MARK: - One ShibaDog at a time (newest copy wins)
+
+    /// Users often download a new ShibaDog.app while an older copy is still running (or is started
+    /// by the login item from another folder). That old process kept running and kept announcing
+    /// "new version available" even though they had already updated. Keep only the newest copy:
+    /// quit older ones, or hand over to an already-running newer one. Returns true if THIS process quits.
+    private func resolveDuplicateRunningCopies() -> Bool {
+        guard let bundleID = Bundle.main.bundleIdentifier else { return false }
+        let myPID = ProcessInfo.processInfo.processIdentifier
+        let myURL = Bundle.main.bundleURL.standardizedFileURL
+        let others = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID)
+            .filter { $0.processIdentifier != myPID }
+        if others.isEmpty { return false }
+
+        for other in others {
+            guard let otherURL = other.bundleURL?.standardizedFileURL, otherURL != myURL,
+                  let otherVersion = Self.shortVersion(ofAppAt: otherURL) else { continue }
+            if isVersion(otherVersion, newerThan: currentAppVersion) {
+                isHandingOverToNewerCopy = true
+                _ = other.activate(options: [])
+                NSApp.terminate(nil)
+                return true
+            }
+        }
+        for other in others {
+            // Same path (replaced in place by an update) or an older/equal copy elsewhere.
+            if !other.terminate() { _ = other.forceTerminate() }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3.0) {
+                if !other.isTerminated { _ = other.forceTerminate() }
+            }
+        }
+        return false
+    }
+
+    /// Reads CFBundleShortVersionString straight from disk (Bundle(url:) may return cached info).
+    private static func shortVersion(ofAppAt url: URL) -> String? {
+        let plistURL = url.appendingPathComponent("Contents/Info.plist")
+        guard let dict = NSDictionary(contentsOf: plistURL) as? [String: Any] else { return nil }
+        return dict["CFBundleShortVersionString"] as? String
+    }
+
+
+    // MARK: - Adaptive Redraw
+
+    private func observePowerNotifications() {
+        let nc = NSWorkspace.shared.notificationCenter
+        nc.addObserver(self, selector: #selector(handleScreenOrSystemSleep),
+                       name: NSWorkspace.screensDidSleepNotification, object: nil)
+        nc.addObserver(self, selector: #selector(handleScreenOrSystemWake),
+                       name: NSWorkspace.screensDidWakeNotification, object: nil)
+        nc.addObserver(self, selector: #selector(handleScreenOrSystemSleep),
+                       name: NSWorkspace.willSleepNotification, object: nil)
+        nc.addObserver(self, selector: #selector(handleScreenOrSystemWake),
+                       name: NSWorkspace.didWakeNotification, object: nil)
+    }
+
+    @objc private func handleScreenOrSystemSleep() {
+        screensAsleep = true
+        configureRenderTimer(for: .paused)
+    }
+
+    @objc private func handleScreenOrSystemWake() {
+        screensAsleep = false
+        lastFrameTime = CACurrentMediaTime()
+        wakeToActive(immediateRedraw: true)
+    }
+
+    private func startRenderLoop() {
+        lastFrameTime = CACurrentMediaTime()
+        wakeToActive()
+    }
+
+    private func wakeToActive(immediateRedraw: Bool = false) {
+        guard isPetVisible, !screensAsleep else { return }
+        if !hiddenByFullscreen && renderCadence != .active {
+            configureRenderTimer(for: .active)
+        }
+        if immediateRedraw && !hiddenByFullscreen {
+            overlayWindow?.catView.needsDisplay = true
+        }
+    }
+
+    private func configureRenderTimer(for cadence: RenderCadence) {
+        guard cadence != renderCadence || (cadence != .paused && renderTimer == nil) else { return }
+        renderTimer?.invalidate()
+        renderTimer = nil
+        renderCadence = cadence
+        guard cadence != .paused else { return }
+        let timer = Timer(timeInterval: cadence.interval, repeats: true) { [weak self] _ in
+            self?.renderTick()
+        }
+        timer.tolerance = cadence.tolerance
+        RunLoop.main.add(timer, forMode: .common)
+        renderTimer = timer
+    }
+
+    private let fullscreenCheckQueue = DispatchQueue(label: "com.kurocat.fullscreen-check", qos: .utility)
+    private var fullscreenCheckInFlight = false
+
+    private func updateFullscreenAutoHide(now: CFTimeInterval) -> Bool {
+        let s = CatSettings.shared
+        let obsBg = (s.obsCaptureMode > 0 && s.obsHideDesktop)
+        if !s.autoHideFullscreen || obsBg {
+            if hiddenByFullscreen {
+                hiddenByFullscreen = false
+                overlayWindow.alphaValue = 1.0
+                lastFrameTime = now
+                overlayWindow.catView.needsDisplay = true
+            }
+            return false
+        }
+        if now - lastFullscreenCheckTime <= 0.5 || fullscreenCheckInFlight {
+            return hiddenByFullscreen
+        }
+        lastFullscreenCheckTime = now
+        fullscreenCheckInFlight = true
+        fullscreenCheckQueue.async { [weak self] in
+            let fs = Self.isOtherAppFullscreen()
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.fullscreenCheckInFlight = false
+                let s = CatSettings.shared
+                let obsBg = (s.obsCaptureMode > 0 && s.obsHideDesktop)
+                guard s.autoHideFullscreen && !obsBg else { return }
+                if fs != self.hiddenByFullscreen {
+                    self.hiddenByFullscreen = fs
+                    self.overlayWindow.alphaValue = fs ? 0.0 : 1.0
+                    if fs {
+                        self.overlayWindow.ignoresMouseEvents = true
+                    } else {
+                        self.lastFrameTime = CACurrentMediaTime()
+                        self.overlayWindow.catView.needsDisplay = true
+                    }
+                }
+            }
+        }
+        return hiddenByFullscreen
+    }
+
+    /// Returns true if any active macOS audio output device (speakers, AirPods/Bluetooth/USB headphones,
+    /// multi-output or virtual device) is currently streaming audio. Works for Apple Music, browsers
+    /// (Bilibili/YouTube/Douyin/etc.), and all local video/music players without needing an app whitelist.
+    private static func isAnyAudioOutputRunning() -> Bool {
+        func deviceHasOutputAndRunning(_ devID: AudioDeviceID) -> Bool {
+            var sSize: UInt32 = 0
+            var sAddr = AudioObjectPropertyAddress(
+                mSelector: kAudioDevicePropertyStreamConfiguration,
+                mScope: kAudioObjectPropertyScopeOutput,
+                mElement: kAudioObjectPropertyElementMain
+            )
+            guard AudioObjectGetPropertyDataSize(devID, &sAddr, 0, nil, &sSize) == noErr, sSize > 0 else {
+                return false
+            }
+            let buf = UnsafeMutableRawPointer.allocate(
+                byteCount: Int(sSize),
+                alignment: MemoryLayout<AudioBufferList>.alignment
+            )
+            defer { buf.deallocate() }
+            var outChannels: UInt32 = 0
+            if AudioObjectGetPropertyData(devID, &sAddr, 0, nil, &sSize, buf) == noErr {
+                let abl = UnsafeMutableAudioBufferListPointer(buf.assumingMemoryBound(to: AudioBufferList.self))
+                for b in abl { outChannels += b.mNumberChannels }
+            }
+            guard outChannels > 0 else { return false }
+
+            var running: UInt32 = 0
+            var runSize = UInt32(MemoryLayout<UInt32>.size)
+            var runAddr = AudioObjectPropertyAddress(
+                mSelector: kAudioDevicePropertyDeviceIsRunningSomewhere,
+                mScope: kAudioObjectPropertyScopeGlobal,
+                mElement: kAudioObjectPropertyElementMain
+            )
+            guard AudioObjectGetPropertyData(devID, &runAddr, 0, nil, &runSize, &running) == noErr else {
+                return false
+            }
+            return running != 0
+        }
+
+        // Enumerate all audio devices so Bluetooth/USB headphones & secondary output devices are always covered
+        var propSize: UInt32 = 0
+        var listAddr = AudioObjectPropertyAddress(
+            mSelector: kAudioHardwarePropertyDevices,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        if AudioObjectGetPropertyDataSize(AudioObjectID(kAudioObjectSystemObject), &listAddr, 0, nil, &propSize) == noErr,
+           propSize >= UInt32(MemoryLayout<AudioDeviceID>.size) {
+            let count = Int(propSize) / MemoryLayout<AudioDeviceID>.size
+            var devices = [AudioDeviceID](repeating: AudioDeviceID(kAudioObjectUnknown), count: count)
+            if AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &listAddr, 0, nil, &propSize, &devices) == noErr {
+                for dev in devices where dev != kAudioObjectUnknown {
+                    if deviceHasOutputAndRunning(dev) { return true }
+                }
+                return false
+            }
+        }
+
+        // Fallback: check default output device directly
+        var devID = AudioObjectID(kAudioObjectUnknown)
+        var devSize = UInt32(MemoryLayout<AudioObjectID>.size)
+        var devAddr = AudioObjectPropertyAddress(
+            mSelector: kAudioHardwarePropertyDefaultOutputDevice,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &devAddr, 0, nil, &devSize, &devID) == noErr,
+              devID != kAudioObjectUnknown else {
+            return false
+        }
+        return deviceHasOutputAndRunning(devID)
+    }
+
+    private func pollMusicStateIfNeeded(now: CFTimeInterval) {
+        guard CatSettings.shared.autoHeadphonesOnMusic else {
+            if cachedMusicPlaying {
+                cachedMusicPlaying = false
+                musicAudioSustainedSince = 0
+                overlayWindow.catView.physics.isMusicPlaying = false
+            }
+            return
+        }
+        if now - lastMusicCheckTime < 1.0 { return }
+        lastMusicCheckTime = now
+
+        musicCheckQueue.async { [weak self] in
+            guard let self = self else { return }
+            let audioRunning = Self.isAnyAudioOutputRunning()
+            DispatchQueue.main.async {
+                let playing: Bool
+                if audioRunning {
+                    if self.musicAudioSustainedSince == 0 {
+                        self.musicAudioSustainedSince = now
+                    }
+                    // Require >= 1.5s continuous audio output to ignore brief UI/notification dings
+                    playing = (now - self.musicAudioSustainedSince) >= 1.5
+                } else {
+                    self.musicAudioSustainedSince = 0
+                    playing = false
+                }
+                self.cachedMusicPlaying = playing
+                self.overlayWindow.catView.physics.isMusicPlaying = playing
+            }
+        }
+    }
+
+    private func renderTick() {
+        guard isPetVisible, !screensAsleep else {
+            configureRenderTimer(for: .paused)
+            return
+        }
+        let now = CACurrentMediaTime()
+        if updateFullscreenAutoHide(now: now) {
+            configureRenderTimer(for: .fullscreenHidden)
+            return
+        }
+        pollMusicStateIfNeeded(now: now)
+
+        let dt = CGFloat(now - lastFrameTime)
+        lastFrameTime = now
+
+        let view = overlayWindow.catView
+        let physics = view.physics
+        let input = InputEngine.shared
+        let windowFrame = overlayWindow.frame
+        let physicsFrame = overlayWindow.physicsFrameInScreen
+        let previousMouseMoveTime = input.lastMouseMoveTime
+        let wasBlinking = physics.isBlinking
+        let wasYawning = physics.isYawning
+        let wasToastActive = view.toastActive
+        physics.step(dt: dt, windowFrameInScreen: physicsFrame)
+        view.updateHoverAndClickThrough()
+        view.tickToast(dt: dt)
+
+        let lastDirectInput = max(input.lastKeyActivityTime, input.lastMouseClickTime, lastDemoKeyTime)
+        let mouseMoving = now - input.lastMouseMoveTime < 0.12
+        let mouseStartedMoving = mouseMoving && now - previousMouseMoveTime >= 0.12
+        let mouseNearPet = mouseMoving && windowFrame.insetBy(dx: -24, dy: -24).contains(input.lastMouseLocation)
+        let isAsleep = physics.sleepiness >= 0.95
+        let hasActiveSparkles = physics.sparkles.contains { !$0.isSleepZ }
+        let hasMotion = hasActiveSparkles || !physics.floatingKeycaps.isEmpty
+            || !physics.keyGlow.isEmpty || !physics.tabletTrail.isEmpty
+            || physics.kbSparkTimer > 0.005
+            || physics.petHeadIntensity > 0.02 || physics.petBodyIntensity > 0.02
+            || physics.huntIntensity.value > 0.02
+            || physics.scruffDrag.value > 0.02 || physics.isChangingLie
+            || abs(physics.scruffSwing.value) > 0.01 || abs(physics.scruffSwingY.value) > 0.01
+            || abs(physics.scruffTailSwing.value) > 0.01
+            || (physics.douniLoafBlend.value > 0.005 && physics.douniLoafBlend.value < 0.995)
+            || abs(physics.douniLoafBlend.velocity) > 0.02
+            || abs(physics.douniLeftRaise.velocity) > 0.05 || abs(physics.douniRightRaise.velocity) > 0.05
+            || abs(physics.douniMouseBlend.velocity) > 0.05
+            || abs(physics.kbImpactY.value) > 0.01 || abs(physics.kbImpactTilt.value) > 0.01
+            || physics.angerIntensity.value > 0.02 || physics.dizzyIntensity.value > 0.02
+            || physics.scruffDizzyIntensity.value > 0.02 || physics.mousePressMiddle.value > 0.02
+            || wasYawning || physics.isYawning
+            || (!isAsleep && (wasBlinking || physics.isBlinking))
+        let isActive = now - lastDirectInput < 0.8 || !input.activeKeys.isEmpty
+            || mouseStartedMoving || mouseNearPet
+            || input.leftMouseDown || input.rightMouseDown || input.otherMouseDown
+            || view.isDraggingOrResizing || hasMotion
+            || wasToastActive || view.toastActive  // hourly toast animates at full rate
+
+        let desiredCadence: RenderCadence = isActive ? .active : (isAsleep ? .asleep : .idle)
+        if desiredCadence != renderCadence {
+            if desiredCadence == .asleep {
+                CatRenderer.purgeVolatileCaches()
+            }
+            configureRenderTimer(for: desiredCadence)
+        }
+        if isActive || view.poseNeedsDisplay() {
+            view.needsDisplay = true
+        }
+    }
+
+    // MARK: - Menu Bar Icon & Menu
+
+    private func setupStatusItem() {
+        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        if let button = statusItem.button {
+            button.image = makeMenuBarCatIcon()
+            button.toolTip = "ShibaDog 柴犬键盘桌宠"
+        }
+        let menu = NSMenu()
+        menu.delegate = self
+        statusItem.menu = menu
+    }
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        menu.removeAllItems()
+        for item in buildMenu().items {
+            item.menu?.removeItem(item)
+            menu.addItem(item)
+        }
+    }
+
+    private func buildMenu() -> NSMenu {
+        let menu = NSMenu()
+        let engine = InputEngine.shared
+        let settings = CatSettings.shared
+        let physics = overlayWindow.catView.physics
+        let en = settings.isEnglish
+
+        func tr(_ zh: String, _ eng: String) -> String { en ? eng : zh }
+
+        // Status header
+        let statusPrefix = engine.status.needsAttention ? "⚠️" : "🟢"
+        let statusText: String
+        if en {
+            switch engine.status {
+            case .fullHardware: statusText = "Hardware Input Active (HID + EventTap)"
+            case .hidOnly: statusText = "Hardware HID Active"
+            case .eventTapOnly: statusText = "Global EventTap Active"
+            case .needsPermission: statusText = "Input Monitoring Permission Needed"
+            case .needsRestart: statusText = "Authorized — Restart to Retry"
+            }
+        } else {
+            statusText = engine.status.rawValue
+        }
+        let statusItem = NSMenuItem(title: "\(statusPrefix) \(statusText)", action: engine.status.needsAttention ? #selector(openInputMonitoringSettings) : nil, keyEquivalent: "")
+        statusItem.target = self
+        menu.addItem(statusItem)
+
+        if engine.status == .needsPermission {
+            let grantItem = NSMenuItem(title: tr("🔑 前往系统设置开启「输入监控」...", "🔑 Open Input Monitoring Settings..."), action: #selector(openInputMonitoringSettings), keyEquivalent: "")
+            grantItem.target = self
+            menu.addItem(grantItem)
+        }
+
+        // Live stats
+        let statsTitle = en
+            ? "⌨️ Today \(engine.totalKeystrokesToday)  ·  KPM \(engine.currentKPM)  ·  Pets \(physics.totalPetSessions)"
+            : "⌨️ 今日击键 \(engine.totalKeystrokesToday)  ·  KPM \(engine.currentKPM)  ·  撸狗 \(physics.totalPetSessions) 次"
+        let statsItem = NSMenuItem(title: statsTitle, action: nil, keyEquivalent: "")
+        statsItem.isEnabled = false
+        menu.addItem(statsItem)
+
+        menu.addItem(.separator())
+
+        // Essential everyday actions only — everything else lives cleanly in the unified Settings window!
+        let visItem = NSMenuItem(title: isPetVisible ? tr("隐藏桌宠", "Hide Pet") : tr("显示桌宠", "Show Pet"), action: #selector(toggleVisibility), keyEquivalent: "")
+        visItem.target = self
+        menu.addItem(visItem)
+
+        // Quick Shiba Skin switcher submenu
+        let coatMenu = NSMenu()
+        let library = SkinLibrary.shared
+        let customActive = library.skin(id: settings.customSkin) != nil
+        for coat in [CatCoatTheme.shibaRed, CatCoatTheme.shibaBlack] {
+            let coatTitle: String
+            if en {
+                switch coat {
+                case .shibaRed: coatTitle = "Red Shiba"
+                case .shibaBlack: coatTitle = "Black Shiba"
+                default: coatTitle = coat.rawValue
+                }
+            } else {
+                coatTitle = coat.rawValue
+            }
+            let item = NSMenuItem(title: coatTitle, action: #selector(selectCoatTheme(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = coat.rawValue
+            item.state = !customActive && settings.coatTheme == coat ? .on : .off
+            coatMenu.addItem(item)
+        }
+        if !library.skins.isEmpty {
+            coatMenu.addItem(.separator())
+            for skin in library.skins {
+                let item = NSMenuItem(title: library.displayName(for: skin), action: #selector(selectCustomSkin(_:)), keyEquivalent: "")
+                item.target = self
+                item.representedObject = skin.id
+                item.state = settings.customSkin == skin.id ? .on : .off
+                if !skin.author.isEmpty { item.toolTip = tr("作者：\(skin.author)", "Author: \(skin.author)") }
+                coatMenu.addItem(item)
+            }
+        }
+        coatMenu.addItem(.separator())
+        let importItem = NSMenuItem(title: tr("导入皮肤…", "Import Skin…"), action: #selector(showDressingRoom), keyEquivalent: "")
+        importItem.target = self
+        coatMenu.addItem(importItem)
+        let openDirItem = NSMenuItem(title: tr("打开皮肤文件夹", "Open Skins Folder"), action: #selector(openSkinsFolder), keyEquivalent: "")
+        openDirItem.target = self
+        coatMenu.addItem(openDirItem)
+        if !library.skins.isEmpty {
+            coatMenu.addItem(.separator())
+            let renameMenu = NSMenu()
+            for skin in library.skins {
+                let item = NSMenuItem(title: "✏️ " + library.displayName(for: skin), action: #selector(renameCustomSkin(_:)), keyEquivalent: "")
+                item.target = self
+                item.representedObject = skin.id
+                renameMenu.addItem(item)
+            }
+            let renameParent = NSMenuItem(title: tr("✏️ 重命名皮肤…", "✏️ Rename Skin…"), action: nil, keyEquivalent: "")
+            renameParent.submenu = renameMenu
+            coatMenu.addItem(renameParent)
+
+            let deleteMenu = NSMenu()
+            for skin in library.skins {
+                let delTitle = "🗑 " + library.displayName(for: skin)
+                let item = NSMenuItem(title: delTitle, action: #selector(deleteCustomSkin(_:)), keyEquivalent: "")
+                item.attributedTitle = NSAttributedString(
+                    string: delTitle,
+                    attributes: [.foregroundColor: NSColor.systemRed, .font: NSFont.menuFont(ofSize: 0)]
+                )
+                item.target = self
+                item.representedObject = skin.id
+                deleteMenu.addItem(item)
+            }
+            let deleteTitle = tr("🗑 删除已导入皮肤…", "🗑 Delete Imported Skin…")
+            let deleteParent = NSMenuItem(title: deleteTitle, action: nil, keyEquivalent: "")
+            deleteParent.attributedTitle = NSAttributedString(
+                string: deleteTitle,
+                attributes: [.foregroundColor: NSColor.systemRed, .font: NSFont.boldSystemFont(ofSize: NSFont.systemFontSize)]
+            )
+            deleteParent.submenu = deleteMenu
+            coatMenu.addItem(deleteParent)
+
+            let batchTitle = tr("📦 批量删除皮肤…", "📦 Batch Delete Skins…")
+            let batchItem = NSMenuItem(title: batchTitle, action: #selector(openSkinManagerWindow), keyEquivalent: "")
+            batchItem.attributedTitle = NSAttributedString(
+                string: batchTitle,
+                attributes: [.foregroundColor: NSColor.systemRed, .font: NSFont.menuFont(ofSize: 0)]
+            )
+            batchItem.target = self
+            coatMenu.addItem(batchItem)
+        }
+        let coatParent = NSMenuItem(title: tr("狗狗皮肤 🐶", "Shiba Dog Skin 🐶"), action: nil, keyEquivalent: "")
+        coatParent.submenu = coatMenu
+        menu.addItem(coatParent)
+
+        let levelKbItem = NSMenuItem(
+            title: tr("键盘水平摆放（平行屏幕）", "Level Keyboard (Parallel to Screen)"),
+            action: #selector(toggleLevelKeyboard),
+            keyEquivalent: ""
+        )
+        levelKbItem.target = self
+        levelKbItem.state = settings.levelKeyboard ? .on : .off
+        menu.addItem(levelKbItem)
+
+        let settingsItem = NSMenuItem(title: tr("⚙️ 设置…", "⚙️ Settings…"), action: #selector(openSettingsWindow), keyEquivalent: ",")
+        settingsItem.target = self
+        menu.addItem(settingsItem)
+
+        menu.addItem(.separator())
+
+        let relaunchItem = NSMenuItem(title: tr("重启 ShibaDog", "Restart ShibaDog"), action: #selector(relaunchApp), keyEquivalent: "")
+        relaunchItem.target = self
+        menu.addItem(relaunchItem)
+
+        let quitItem = NSMenuItem(title: tr("退出 ShibaDog", "Quit ShibaDog"), action: #selector(quitApp), keyEquivalent: "q")
+        quitItem.target = self
+        menu.addItem(quitItem)
+
+        return menu
+    }
+
+    @objc private func openSettingsWindow() {
+        if settingsWindow == nil {
+            let ctrl = SettingsWindowController()
+            ctrl.onSettingsChanged = { [weak self] in
+                self?.wakeToActive(immediateRedraw: true)
+                self?.dressingRoom?.refresh()
+            }
+            ctrl.onScaleChanged = { [weak self] newScale in
+                self?.overlayWindow.applyScale(newScale)
+                self?.wakeToActive()
+            }
+            ctrl.onResetPoseAndPosition = { [weak self] in
+                self?.overlayWindow.applyScale(1.0)
+                self?.overlayWindow.resetPosition()
+                self?.wakeToActive(immediateRedraw: true)
+            }
+            ctrl.onOpenDressingRoom = { [weak self] in
+                self?.showDressingRoom()
+            }
+            ctrl.onOpenSkinManager = { [weak self] in
+                self?.openSkinManagerWindow()
+            }
+            ctrl.onSkinsDirectoryChanged = { [weak self] in
+                self?.overlayWindow.catView.needsDisplay = true
+                self?.dressingRoom?.refresh()
+                self?.skinManagerWindow?.refresh()
+            }
+            ctrl.onRenameSkin = { [weak self] id in
+                self?.performRenameSkin(id: id)
+            }
+            ctrl.onDeleteSkin = { [weak self] id in
+                self?.performDeleteSkin(id: id)
+            }
+            ctrl.onImportKeyboardSkin = { [weak self] in
+                self?.promptImportKeyboardSkin()
+            }
+            ctrl.onApplyWindowLevel = { [weak self] in
+                self?.overlayWindow.applyWindowLevelAndBehavior()
+                self?.dressingRoom?.syncWindowLevel()
+                self?.settingsWindow?.syncWindowLevel()
+                self?.skinManagerWindow?.syncWindowLevel()
+                self?.syncWindowTopmost()
+            }
+            ctrl.onApplyOBSMode = { [weak self] in
+                self?.overlayWindow.applyOBSMode()
+                self?.wakeToActive(immediateRedraw: true)
+            }
+            ctrl.onAutoHideChanged = { [weak self] in
+                guard let self else { return }
+                if !CatSettings.shared.autoHideFullscreen && self.hiddenByFullscreen {
+                    self.hiddenByFullscreen = false
+                    self.overlayWindow.alphaValue = 1.0
+                    self.wakeToActive(immediateRedraw: true)
+                }
+            }
+            ctrl.getAutoStart = { [weak self] in
+                self?.isAutoStartEnabled() ?? false
+            }
+            ctrl.setAutoStart = { [weak self] on in
+                _ = self?.setAutoStartEnabled(on)
+            }
+            ctrl.onLanguageChanged = { [weak self] in
+                self?.wakeToActive(immediateRedraw: true)
+            }
+            releaseOnClose(ctrl.window) { [weak self] in self?.settingsWindow = nil }
+            settingsWindow = ctrl
+        }
+        settingsWindow?.present()
+    }
+
+    private func releaseOnClose(_ window: NSWindow?, clear: @escaping () -> Void) {
+        guard let window else { return }
+        var token: NSObjectProtocol?
+        token = NotificationCenter.default.addObserver(
+            forName: NSWindow.willCloseNotification,
+            object: window,
+            queue: .main
+        ) { _ in
+            if let token {
+                NotificationCenter.default.removeObserver(token)
+            }
+            DispatchQueue.main.async {
+                clear()
+            }
+        }
+    }
+
+    private func purgeSkinCachesIfNeeded() {
+        if CatSettings.shared.activeSkin.renderStyle != .beagle {
+            BeagleAtlas.purgeCache()
+        }
+        CatRenderer.purgeVolatileCaches()
+    }
+
+    // MARK: - Actions
+
+    @objc private func openInputMonitoringSettings() {
+        if InputEngine.shared.status == .needsRestart {
+            NSApp.activate(ignoringOtherApps: true)
+            let alert = NSAlert()
+            alert.messageText = "已授权，键盘监听启动失败"
+            alert.informativeText = "请重启 ShibaDog，让系统重新建立键盘监听。\n当前程序位置：\(Bundle.main.bundlePath)"
+            alert.addButton(withTitle: "重启 ShibaDog")
+            alert.addButton(withTitle: "打开输入监控")
+            alert.addButton(withTitle: "取消")
+            let response = runModalAlert(alert)
+            if response == .alertFirstButtonReturn {
+                relaunchApp()
+                return
+            }
+            if response != .alertSecondButtonReturn { return }
+        }
+        InputEngine.shared.requestPermissionsAndOpenSettings()
+    }
+
+    private func updateStatusItemToolTip() {
+        guard let button = statusItem?.button else { return }
+        let en = CatSettings.shared.isEnglish
+        if isPetVisible {
+            button.toolTip = en ? "ShibaDog Desktop Pet" : "ShibaDog 柴犬键盘桌宠"
+        } else {
+            button.toolTip = en ? "ShibaDog (Hidden — Click to Show Pet)" : "ShibaDog 柴犬键盘桌宠（已隐藏 · 点击菜单「显示桌宠」唤回）"
+        }
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if !isPetVisible {
+            toggleVisibility()
+        }
+        return true
+    }
+
+    @objc private func toggleVisibility() {
+        isPetVisible.toggle()
+        statusItem?.isVisible = true
+        if isPetVisible {
+            hiddenByFullscreen = false
+            lastFrameTime = CACurrentMediaTime()
+            overlayWindow.applyWindowLevelAndBehavior()
+            overlayWindow.orderFrontRegardless()
+            wakeToActive(immediateRedraw: true)
+            syncWindowTopmost()
+        } else {
+            configureRenderTimer(for: .paused)
+            overlayWindow.orderOut(nil)
+        }
+        updateStatusItemToolTip()
+    }
+
+    @objc private func selectTabletMode(_ sender: NSMenuItem) {
+        if let mode = sender.representedObject as? Int {
+            CatSettings.shared.tabletMode = mode
+            wakeToActive(immediateRedraw: true)
+        }
+    }
+
+    @objc private func toggleClickThrough() {
+        CatSettings.shared.fullClickThrough.toggle()
+    }
+
+    @objc private func toggleFullScreenOverlay() {
+        CatSettings.shared.fullScreenOverlay.toggle()
+        overlayWindow.applyWindowLevelAndBehavior()
+        dressingRoom?.syncWindowLevel()
+        settingsWindow?.syncWindowLevel()
+        syncWindowTopmost()
+    }
+
+    // MARK: - Topmost Watchdog (Space / App Activation)
+
+    private func startWindowWatchdog() {
+        let nc = NSWorkspace.shared.notificationCenter
+        nc.addObserver(self, selector: #selector(handleWorkspaceStateChanged),
+                       name: NSWorkspace.activeSpaceDidChangeNotification, object: nil)
+        nc.addObserver(self, selector: #selector(handleWorkspaceStateChanged),
+                       name: NSWorkspace.didActivateApplicationNotification, object: nil)
+
+        windowWatchdogTimer?.invalidate()
+        let timer = Timer(timeInterval: 1.0, repeats: true) { [weak self] _ in
+            self?.syncWindowTopmost()
+        }
+        timer.tolerance = 0.4
+        RunLoop.main.add(timer, forMode: .common)
+        windowWatchdogTimer = timer
+    }
+
+    @objc private func handleWorkspaceStateChanged() {
+        syncWindowTopmost()
+    }
+
+    private func syncWindowTopmost() {
+        guard let overlayWindow, isPetVisible, !hiddenByFullscreen, !screensAsleep, !isPresentingModalAlert else { return }
+        let s = CatSettings.shared
+        let obsBg = (s.obsCaptureMode > 0 && s.obsHideDesktop)
+        if obsBg { return }
+        if s.fullScreenOverlay {
+            overlayWindow.orderFrontRegardless()
+        }
+    }
+
+    /// Presents a modal NSAlert strictly above the overlay window (whose .popUpMenuWindow level 101
+    /// would otherwise obscure and intercept clicks on a standard .modalPanel level-8 alert).
+    @discardableResult
+    private func runModalAlert(_ alert: NSAlert) -> NSApplication.ModalResponse {
+        runWithOverlayYielding {
+            alert.window.level = NSWindow.Level(rawValue: max(
+                Int(CGWindowLevelForKey(.screenSaverWindow)),
+                Int(CGWindowLevelForKey(.popUpMenuWindow)) + 2
+            ))
+            // Note: .canJoinAllSpaces and .moveToActiveSpace are mutually exclusive in AppKit
+            // and combining them throws NSInternalInconsistencyException (bypassing Swift defer).
+            alert.window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+            NSApp.activate(ignoringOtherApps: true)
+            alert.window.orderFrontRegardless()
+            return alert.runModal()
+        }
+    }
+
+    private func runWithOverlayYielding<T>(_ body: () -> T) -> T {
+        let wasPresenting = modalAlertDepth > 0
+        modalAlertDepth += 1
+        if !wasPresenting {
+            overlayWindow?.catView.forceClickThroughForModal = true
+            let obsBg = (CatSettings.shared.obsCaptureMode > 0 && CatSettings.shared.obsHideDesktop)
+            if let overlayWindow, !obsBg {
+                overlayWindow.level = .floating
+                overlayWindow.ignoresMouseEvents = true
+            }
+        }
+        defer {
+            modalAlertDepth = max(0, modalAlertDepth - 1)
+            if modalAlertDepth == 0 {
+                overlayWindow?.catView.forceClickThroughForModal = false
+                let obsBg = (CatSettings.shared.obsCaptureMode > 0 && CatSettings.shared.obsHideDesktop)
+                if let overlayWindow, !obsBg {
+                    overlayWindow.applyWindowLevelAndBehavior()
+                    syncWindowTopmost()
+                }
+            }
+        }
+        return body()
+    }
+
+    // MARK: - One-time migration from KuroCat (D-27, mirrors Windows D-08~D-11)
+
+    /// Runs once on first launch of the renamed build. Copies (never moves, never
+    /// overwrites) old skins/keyboards, the old defaults domain and the LaunchAgent
+    /// plist into ShibaDog's names; old data stays in place for a co-installed KuroCat.
+    /// Order invariant: files -> defaults -> auto-start -> sentinel.
+    func migrateFromKuroCatOnce(srcRoot: URL? = nil) {
+        let fm = FileManager.default
+        let home = (srcRoot ?? fm.homeDirectoryForCurrentUser)
+        let appSupport = home.appendingPathComponent("Library/Application Support", isDirectory: true)
+        let oldRoot = appSupport.appendingPathComponent("KuroCat", isDirectory: true)
+        let newRoot = appSupport.appendingPathComponent("ShibaDog", isDirectory: true)
+        let sentinel = newRoot.appendingPathComponent("skins/.kurocat-migrated")
+
+        guard let bundleID = Bundle.main.bundleIdentifier else { return }
+
+        // Step 1: skin files. Only when the old skins dir exists and we have not
+        // migrated yet; copyItem only when the target is absent (no overwrite).
+        let oldSkins = oldRoot.appendingPathComponent("skins", isDirectory: true)
+        if fm.fileExists(atPath: oldSkins.path), !fm.fileExists(atPath: sentinel.path) {
+            for sub in ["skins", "keyboards"] {
+                let oldDir = oldRoot.appendingPathComponent(sub, isDirectory: true)
+                let newDir = newRoot.appendingPathComponent(sub, isDirectory: true)
+                guard fm.fileExists(atPath: oldDir.path),
+                      let files = try? fm.contentsOfDirectory(at: oldDir, includingPropertiesForKeys: nil) else { continue }
+                try? fm.createDirectory(at: newDir, withIntermediateDirectories: true)
+                for f in files {
+                    let dst = newDir.appendingPathComponent(f.lastPathComponent)
+                    if !fm.fileExists(atPath: dst.path) {
+                        try? fm.copyItem(at: f, to: dst)
+                    }
+                }
+            }
+        }
+
+        // Step 2: defaults domain. Only when the new domain is still empty (not
+        // gated on the file sentinel — that one only covers the file step).
+        let newDomain = UserDefaults.standard.persistentDomain(forName: bundleID)
+        if newDomain == nil || newDomain!.isEmpty {
+            guard let oldDomain = UserDefaults.standard.persistentDomain(forName: "com.chanke.kurocat") else { return }
+            var migrated: [String: Any] = [:]
+            for (key, value) in oldDomain {
+                guard key.hasPrefix("KuroCat.") else { continue }        // skip unrelated keys
+                // the updater field is gone; its old key is never copied
+                if key.split(separator: ".").last == "SuppressAutoUpdatePrompt" { continue }
+                let newKey = "ShibaDog." + key.dropFirst("KuroCat.".count)
+                if UserDefaults.standard.object(forKey: newKey) != nil { continue } // never overwrite
+                if key == "KuroCat.CoatTheme" {
+                    if let raw = value as? String, let coat = CatCoatTheme(rawValue: raw),
+                       coat == .classicBlack || coat == .siamese || coat == .shorthair || coat == .orangeWhite {
+                        value = CatCoatTheme.shibaRed.rawValue   // cat-era coat clamps to shiba default
+                    }
+                }
+                if key == "KuroCat.EyeTheme" {
+                    if let raw = value as? String {
+                        value = EyeColorTheme.saved(raw).rawValue   // cat-era eyes clamp to warm amber
+                    }
+                }
+                migrated[newKey] = value
+            }
+            if !migrated.isEmpty {
+                UserDefaults.standard.setPersistentDomain(migrated, forName: bundleID)
+            }
+        }
+
+        // Step 3: auto-start plist. Rename semantics: write the new one only when
+        // the old one exists (user had auto-start on); delete the old after success.
+        // If the old plist is absent the user had turned auto-start off — do nothing.
+        let oldPlist = home.appendingPathComponent(
+            "Library/LaunchAgents/com.chanke.kurocat.plist")
+        if fm.fileExists(atPath: oldPlist.path) {
+            let newPlist = home.appendingPathComponent(
+                "Library/LaunchAgents/\(bundleID).plist")
+            let plist: [String: Any] = [
+                "Label": bundleID,
+                "ProgramArguments": ["/usr/bin/open", "-a", Bundle.main.bundlePath],
+                "RunAtLoad": true,
+                "KeepAlive": false
+            ]
+            do {
+                try fm.createDirectory(at: newPlist.deletingLastPathComponent(), withIntermediateDirectories: true)
+                let data = try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0)
+                try data.write(to: newPlist, options: .atomic)
+                try? fm.removeItem(at: oldPlist)
+            } catch { /* leave both in place; next launch retries */ }
+        }
+
+        // Step 4: sentinel — written last, only after all three steps, and never
+        // when the old skins dir does not exist (a later KuroCat install must still
+        // be able to migrate, D-21).
+        if fm.fileExists(atPath: oldSkins.path) {
+            try? fm.createDirectory(at: sentinel.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try? Data().write(to: sentinel, options: .atomic)
+        }
+    }
+
+    // MARK: - Launch at Login (macOS LaunchAgent — works reliably for signed & ad-hoc builds)
+
+    private var launchAgentURL: URL {
+        let dir = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/LaunchAgents", isDirectory: true)
+        return dir.appendingPathComponent("com.jxf119.shibadog.plist")
+    }
+
+    private func isAutoStartEnabled() -> Bool {
+        FileManager.default.fileExists(atPath: launchAgentURL.path)
+    }
+
+    @discardableResult
+    private func setAutoStartEnabled(_ enable: Bool) -> Bool {
+        let fm = FileManager.default
+        let url = launchAgentURL
+        if enable {
+            do {
+                try fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+                let appPath = Bundle.main.bundlePath
+                let plist: [String: Any] = [
+                    "Label": "com.jxf119.shibadog",
+                    "ProgramArguments": ["/usr/bin/open", "-a", appPath],
+                    "RunAtLoad": true,
+                    "KeepAlive": false
+                ]
+                let data = try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0)
+                try data.write(to: url, options: .atomic)
+                return true
+            } catch {
+                return false
+            }
+        } else {
+            do {
+                if fm.fileExists(atPath: url.path) {
+                    try fm.removeItem(at: url)
+                }
+                return true
+            } catch {
+                return false
+            }
+        }
+    }
+
+    @objc private func toggleAutoStart() {
+        _ = setAutoStartEnabled(!isAutoStartEnabled())
+    }
+
+    @objc private func toggleKeyBadges() {
+        CatSettings.shared.showKeyBadges.toggle()
+        wakeToActive(immediateRedraw: true)
+    }
+
+    @objc private func toggleMouseBadges() {
+        CatSettings.shared.showMouseBadges.toggle()
+        wakeToActive(immediateRedraw: true)
+    }
+
+    @objc private func toggleKeyLegends() {
+        CatSettings.shared.showKeyLegends.toggle()
+        wakeToActive(immediateRedraw: true)
+    }
+
+    @objc private func toggleFootEgg() {
+        CatSettings.shared.footEasterEgg.toggle()
+        wakeToActive(immediateRedraw: true)
+    }
+
+    @objc private func toggleTailEgg() {
+        CatSettings.shared.tailEasterEgg.toggle()
+        wakeToActive(immediateRedraw: true)
+    }
+
+    @objc private func toggleKeyboardMarquee() {
+        CatSettings.shared.keyboardMarquee.toggle()
+        wakeToActive(immediateRedraw: true)
+    }
+
+    @objc private func toggleLevelKeyboard() {
+        CatSettings.shared.levelKeyboard.toggle()
+        wakeToActive(immediateRedraw: true)
+        settingsWindow?.refresh()
+    }
+
+    @objc private func togglePetInteraction() {
+        CatSettings.shared.petInteraction.toggle()
+    }
+
+    @objc private func selectOBSCaptureMode(_ sender: NSMenuItem) {
+        guard let num = sender.representedObject as? NSNumber else { return }
+        CatSettings.shared.obsCaptureMode = num.intValue
+        if num.intValue == 0 {
+            CatSettings.shared.obsHideDesktop = false
+        }
+        overlayWindow.applyOBSMode()
+        wakeToActive(immediateRedraw: true)
+    }
+
+    @objc private func toggleOBSHideDesktop() {
+        CatSettings.shared.obsHideDesktop.toggle()
+        overlayWindow.applyOBSMode()
+        wakeToActive(immediateRedraw: true)
+    }
+
+    @objc private func toggleAutoHideFullscreen() {
+        CatSettings.shared.autoHideFullscreen.toggle()
+        if !CatSettings.shared.autoHideFullscreen && hiddenByFullscreen {
+            hiddenByFullscreen = false
+            overlayWindow.alphaValue = 1.0
+            wakeToActive(immediateRedraw: true)
+        }
+    }
+
+    private static func isOtherAppFullscreen() -> Bool {
+        guard let front = NSWorkspace.shared.frontmostApplication,
+              front.processIdentifier != ProcessInfo.processInfo.processIdentifier,
+              front.bundleIdentifier != "com.apple.finder" else {
+            return false
+        }
+        guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else {
+            return false
+        }
+        let pid = front.processIdentifier
+        for w in list {
+            guard let ownerPID = w[kCGWindowOwnerPID as String] as? pid_t, ownerPID == pid,
+                  let layer = w[kCGWindowLayer as String] as? Int, layer == 0,
+                  let boundsDict = w[kCGWindowBounds as String] as? [String: Any],
+                  let rect = CGRect(dictionaryRepresentation: boundsDict as CFDictionary) else { continue }
+            for screen in NSScreen.screens {
+                if rect.width >= screen.frame.width - 2 && rect.height >= screen.frame.height - 2 {
+                    return true
+                }
+            }
+        }
+        return false
+    }
+
+    @objc private func selectLanguage(_ sender: NSMenuItem) {
+        guard let code = sender.representedObject as? String else { return }
+        CatSettings.shared.language = code
+        updateStatusItemToolTip()
+        wakeToActive(immediateRedraw: true)
+    }
+
+    @objc private func selectScale(_ sender: NSMenuItem) {
+        guard let num = sender.representedObject as? NSNumber else { return }
+        overlayWindow.applyScale(CGFloat(num.doubleValue))
+        wakeToActive()
+    }
+
+    @objc private func selectCoatTheme(_ sender: NSMenuItem) {
+        guard let raw = sender.representedObject as? String,
+              let coat = CatCoatTheme(rawValue: raw) else { return }
+        CatSettings.shared.overrideSkinIris = false
+        CatSettings.shared.customSkin = ""
+        CatSettings.shared.coatTheme = coat
+        // Auto-pair signature eye color (still freely overridable via 瞳色切换!)
+        switch coat {
+        case .classicBlack:
+            CatSettings.shared.eyeTheme = .neonChartreuse
+        case .siamese:
+            CatSettings.shared.eyeTheme = .siameseBlue
+        case .shorthair:
+            CatSettings.shared.eyeTheme = .referenceHazel
+        case .orangeWhite:
+            CatSettings.shared.eyeTheme = .warmAmber
+        case .shibaRed:
+            CatSettings.shared.eyeTheme = .warmAmber
+        case .shibaBlack:
+            CatSettings.shared.eyeTheme = .warmAmber
+        }
+        purgeSkinCachesIfNeeded()
+        wakeToActive(immediateRedraw: true)
+        dressingRoom?.refresh()
+        settingsWindow?.refresh()
+    }
+
+    // MARK: - Imported skins (换装间)
+
+    func application(_ application: NSApplication, open urls: [URL]) {
+        for url in urls {
+            importDroppedFile(from: url)
+        }
+    }
+
+    private func importDroppedFile(from url: URL) {
+        if KeyboardSkinSpec.looksLikeKeyboardJSON(url) {
+            importKeyboardSkin(from: url)
+        } else if ["kurocat", "shibadog"].contains(url.pathExtension.lowercased()) {
+            importSkin(from: url)
+        }
+    }
+
+    @objc private func openSkinsFolder() {
+        let dir = SkinLibrary.directory
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        NSWorkspace.shared.open(dir)
+    }
+
+    @objc private func showDressingRoom() {
+        if dressingRoom == nil {
+            let controller = DressingRoomWindowController()
+            controller.onImport = { [weak self] url in self?.importSkin(from: url) }
+            releaseOnClose(controller.window) { [weak self] in self?.dressingRoom = nil }
+            dressingRoom = controller
+        }
+        dressingRoom?.present()
+    }
+
+    /// Validates and stores a `.shibadog` (legacy `.kurocat`), then wears it. Invalid files get a Chinese explanation.
+    private func importSkin(from url: URL) {
+        do {
+            let id = try SkinLibrary.shared.importFile(url)
+            CatSettings.shared.overrideSkinIris = false
+            CatSettings.shared.customSkin = id
+            let skin = SkinLibrary.shared.skin(id: id)
+            var message = "已换上「\(skin?.name ?? "新皮肤")」"
+            if let author = skin?.author, !author.isEmpty { message += "（作者：\(author)）" }
+            if let sk = skin, SkinLibrary.shared.skins.filter({ $0.name == sk.name }).count > 1 {
+                message += " · 存在同名皮肤，已附加短编号区分"
+            }
+            dressingRoom?.setStatus("✓ " + message, kind: 1)
+            wakeToActive(immediateRedraw: true)
+            dressingRoom?.refresh()
+            settingsWindow?.refresh()
+            skinManagerWindow?.refresh()
+        } catch {
+            let reason = error.localizedDescription
+            // With 换装间 open the red status line explains it in place; an alert is only for drops onto the cat.
+            if let room = dressingRoom, room.isVisible {
+                room.setStatus("没能导入「\(url.lastPathComponent)」：\(reason)", kind: 2)
+                return
+            }
+            let alert = NSAlert()
+            alert.alertStyle = .warning
+            alert.messageText = "无法导入这个皮肤"
+            alert.informativeText = "「\(url.lastPathComponent)」：\(reason)"
+            alert.addButton(withTitle: "知道了")
+            runModalAlert(alert)
+        }
+    }
+
+    @objc private func selectCustomSkin(_ sender: NSMenuItem) {
+        guard let id = sender.representedObject as? String else { return }
+        CatSettings.shared.overrideSkinIris = false
+        CatSettings.shared.customSkin = id
+        purgeSkinCachesIfNeeded()
+        wakeToActive(immediateRedraw: true)
+        dressingRoom?.refresh()
+        settingsWindow?.refresh()
+    }
+
+    @objc private func renameCustomSkin(_ sender: NSMenuItem) {
+        guard let id = sender.representedObject as? String else { return }
+        performRenameSkin(id: id)
+    }
+
+    private func performRenameSkin(id: String) {
+        guard let skin = SkinLibrary.shared.skin(id: id) else { return }
+        let en = CatSettings.shared.isEnglish
+        let alert = NSAlert()
+        alert.messageText = en ? "Rename Skin" : "重命名皮肤"
+        alert.informativeText = en ? "Enter a new name for \"\(skin.name)\" (up to 40 characters):" : "为「\(skin.name)」输入新的名称（最多 40 字）："
+        alert.addButton(withTitle: en ? "Rename" : "保存")
+        alert.addButton(withTitle: en ? "Cancel" : "取消")
+
+        let input = NSTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 24))
+        input.stringValue = skin.name
+        alert.accessoryView = input
+        alert.window.initialFirstResponder = input
+        guard runModalAlert(alert) == .alertFirstButtonReturn else { return }
+
+        let newName = input.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        if newName.isEmpty || newName == skin.name { return }
+        do {
+            let newId = try SkinLibrary.shared.rename(id: id, newName: newName)
+            if CatSettings.shared.customSkin == id {
+                CatSettings.shared.customSkin = newId
+            }
+            dressingRoom?.refresh()
+            settingsWindow?.refresh()
+            skinManagerWindow?.refresh()
+        } catch {
+            let failed = NSAlert()
+            failed.alertStyle = .warning
+            failed.messageText = en ? "Rename Failed" : "重命名失败"
+            failed.informativeText = error.localizedDescription
+            runModalAlert(failed)
+        }
+    }
+
+    @objc private func deleteCustomSkin(_ sender: NSMenuItem) {
+        guard let id = sender.representedObject as? String else { return }
+        performDeleteSkin(id: id)
+    }
+
+    private func performDeleteSkin(id: String) {
+        guard let skin = SkinLibrary.shared.skin(id: id) else { return }
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = "删除皮肤「\(skin.name)」？"
+        alert.informativeText = "会从皮肤文件夹里删除这个文件，删除后需要重新导入。"
+        let delBtn = alert.addButton(withTitle: "🗑 删除")
+        if #available(macOS 11.0, *) { delBtn.hasDestructiveAction = true }
+        alert.addButton(withTitle: "取消")
+        guard runModalAlert(alert) == .alertFirstButtonReturn else { return }
+        if !SkinLibrary.shared.remove(id: id) {
+            let failed = NSAlert()
+            failed.messageText = "删除失败"
+            failed.informativeText = "无法删除 \(SkinLibrary.coatPath(id: id).path)"
+            runModalAlert(failed)
+            return
+        }
+        if CatSettings.shared.customSkin == id { CatSettings.shared.customSkin = "" }
+        wakeToActive(immediateRedraw: true)
+        dressingRoom?.refresh()
+        settingsWindow?.refresh()
+        skinManagerWindow?.refresh()
+    }
+
+    @objc private func openSkinManagerWindow() {
+        if skinManagerWindow == nil {
+            let ctrl = SkinBatchDeleteWindowController()
+            ctrl.onBatchDelete = { [weak self] ids in
+                self?.performBatchDeleteSkins(ids: ids) ?? false
+            }
+            releaseOnClose(ctrl.window) { [weak self] in self?.skinManagerWindow = nil }
+            skinManagerWindow = ctrl
+        }
+        skinManagerWindow?.present()
+    }
+
+    @discardableResult
+    private func performBatchDeleteSkins(ids: [String]) -> Bool {
+        let targets = ids.compactMap { SkinLibrary.shared.skin(id: $0) }
+        guard !targets.isEmpty else { return false }
+        let en = CatSettings.shared.isEnglish
+        let previewNames = targets.prefix(6).map { "• " + SkinLibrary.shared.displayName(for: $0) }.joined(separator: "\n")
+        let extra = targets.count > 6
+            ? (en ? "\n...and \(targets.count - 6) more" : "\n……等共 \(targets.count) 款皮肤")
+            : ""
+
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = en
+            ? "Delete \(targets.count) selected skin(s)?"
+            : "确认批量删除这 \(targets.count) 款皮肤？"
+        alert.informativeText = (en
+            ? "These .shibadog / .kurocat files will be permanently removed from your skins folder:\n\n"
+            : "以下 .shibadog / .kurocat 文件会从皮肤文件夹中删除，删除后需重新导入：\n\n") + previewNames + extra
+        let delBtn = alert.addButton(withTitle: en ? "🗑 Delete \(targets.count)" : "🗑 全部删除 (\(targets.count))")
+        if #available(macOS 11.0, *) { delBtn.hasDestructiveAction = true }
+        alert.addButton(withTitle: en ? "Cancel" : "取消")
+        guard runModalAlert(alert) == .alertFirstButtonReturn else { return false }
+
+        let targetIDs = targets.map { $0.id }
+        let result = SkinLibrary.shared.removeMany(ids: targetIDs)
+        if result.removed.contains(CatSettings.shared.customSkin) {
+            CatSettings.shared.customSkin = ""
+        }
+        if !result.failed.isEmpty {
+            let failedAlert = NSAlert()
+            failedAlert.alertStyle = .warning
+            failedAlert.messageText = en ? "Some skins could not be deleted" : "部分皮肤未能删除"
+            failedAlert.informativeText = en
+                ? "Deleted \(result.removed.count), failed \(result.failed.count)."
+                : "已删除 \(result.removed.count) 款，有 \(result.failed.count) 款文件无法删除。"
+            runModalAlert(failedAlert)
+        }
+        wakeToActive(immediateRedraw: true)
+        dressingRoom?.refresh()
+        settingsWindow?.refresh()
+        skinManagerWindow?.refresh()
+        return !result.removed.isEmpty
+    }
+
+    @objc private func selectKeyboardTheme(_ sender: NSMenuItem) {
+        guard let raw = sender.representedObject as? String,
+              let theme = KeyboardTheme(rawValue: raw) else { return }
+        CatSettings.shared.customKeyboard = ""
+        CatSettings.shared.keyboardTheme = theme
+        wakeToActive(immediateRedraw: true)
+    }
+
+    @objc private func selectCustomKeyboard(_ sender: NSMenuItem) {
+        guard let id = sender.representedObject as? String else { return }
+        CatSettings.shared.customKeyboard = id
+        wakeToActive(immediateRedraw: true)
+    }
+
+    @objc private func openKeyboardsFolder() {
+        let dir = KeyboardSkinLibrary.directory
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        NSWorkspace.shared.open(dir)
+    }
+
+    @objc private func promptImportKeyboardSkin() {
+        let en = CatSettings.shared.isEnglish
+        let panel = NSOpenPanel()
+        panel.title = en ? "Choose Keyboard Skin (.kurokb / .json)" : "选择键盘皮肤文件 (.kurokb / .json)"
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        panel.allowedFileTypes = ["kurokb", "json"]
+        let resp = runWithOverlayYielding {
+            panel.level = NSWindow.Level(rawValue: max(
+                Int(CGWindowLevelForKey(.screenSaverWindow)),
+                Int(CGWindowLevelForKey(.popUpMenuWindow)) + 2
+            ))
+            NSApp.activate(ignoringOtherApps: true)
+            return panel.runModal()
+        }
+        if resp == .OK, let url = panel.url {
+            importKeyboardSkin(from: url)
+        }
+    }
+
+    private func importKeyboardSkin(from url: URL) {
+        do {
+            let id = try KeyboardSkinLibrary.shared.importFile(url)
+            CatSettings.shared.customKeyboard = id
+            let kb = KeyboardSkinLibrary.shared.skin(id: id)
+            var message = "已换上键盘皮肤「\(kb?.name ?? "新键盘")」"
+            if let author = kb?.author, !author.isEmpty { message += "（作者：\(author)）" }
+            dressingRoom?.setStatus("✓ " + message, kind: 1)
+            wakeToActive(immediateRedraw: true)
+            settingsWindow?.refresh()
+        } catch {
+            let en = CatSettings.shared.isEnglish
+            let alert = NSAlert()
+            alert.alertStyle = .warning
+            alert.messageText = en ? "Failed to Import Keyboard Skin" : "无法导入这个键盘皮肤"
+            alert.informativeText = "「\(url.lastPathComponent)」：\(error.localizedDescription)"
+            alert.addButton(withTitle: en ? "OK" : "知道了")
+            runModalAlert(alert)
+        }
+    }
+
+    @objc private func deleteCustomKeyboard(_ sender: NSMenuItem) {
+        guard let id = sender.representedObject as? String, let kb = KeyboardSkinLibrary.shared.skin(id: id) else { return }
+        let alert = NSAlert()
+        alert.messageText = "删除键盘皮肤「\(kb.name)」？"
+        alert.informativeText = "会从键盘皮肤文件夹里删除这个文件，删除后需要重新导入。"
+        alert.addButton(withTitle: "删除")
+        alert.addButton(withTitle: "取消")
+        guard runModalAlert(alert) == .alertFirstButtonReturn else { return }
+        if !KeyboardSkinLibrary.shared.remove(id: id) {
+            let failed = NSAlert()
+            failed.messageText = "删除失败"
+            failed.informativeText = "无法删除 \(KeyboardSkinLibrary.directory.appendingPathComponent("\(id).kurokb").path)"
+            runModalAlert(failed)
+            return
+        }
+        if CatSettings.shared.customKeyboard == id { CatSettings.shared.customKeyboard = "" }
+        wakeToActive(immediateRedraw: true)
+        settingsWindow?.refresh()
+    }
+
+    @objc private func selectEyeTheme(_ sender: NSMenuItem) {
+        guard let raw = sender.representedObject as? String,
+              let theme = EyeColorTheme(rawValue: raw) else { return }
+        CatSettings.shared.overrideSkinIris = true
+        CatSettings.shared.eyeTheme = theme
+        dressingRoom?.refresh()
+        settingsWindow?.refresh()
+        wakeToActive(immediateRedraw: true)
+    }
+
+    @objc private func resetPosition() {
+        overlayWindow.resetPosition()
+    }
+
+    @objc private func runDemoBurst() {
+        let keys: [PhysicalKey] = [.w, .a, .s, .d, .f, .j, .o, .e, .space, .leftShift]
+        wakeToActive()
+        for (idx, k) in keys.enumerated() {
+            DispatchQueue.main.asyncAfter(deadline: .now() + Double(idx) * 0.13) { [weak self] in
+                guard let self else { return }
+                let now = CACurrentMediaTime()
+                self.lastDemoKeyTime = now
+                self.overlayWindow.catView.physics.triggerKeyDown(k, at: now)
+                self.wakeToActive()
+            }
+        }
+    }
+
+    @objc private func testHourlyToast() {
+        let cal = Calendar.current
+        let now = Date()
+        let hour = cal.component(.hour, from: now)
+        showHourlyToast(hour: hour)
+    }
+
+    @objc private func relaunchApp() {
+        let bundleURL = Bundle.main.bundleURL
+        let config = NSWorkspace.OpenConfiguration()
+        config.createsNewApplicationInstance = true
+        NSWorkspace.shared.openApplication(at: bundleURL, configuration: config) { _, _ in
+            DispatchQueue.main.async {
+                NSApp.terminate(nil)
+            }
+        }
+    }
+
+    @objc private func quitApp() {
+        NSApp.terminate(nil)
+    }
+}

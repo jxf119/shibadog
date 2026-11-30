@@ -3,6 +3,7 @@
 
 Each port keeps a marked block that this script owns:
   shared/Rig.hpp               (Windows + Linux)   // <rig:generated> ... // </rig:generated>
+  macos/Sources/CatPhysics.swift (Swift)           // <rig:generated> enum KuroRig { ... }
 
 Usage:
   python3 scripts/gen-rig.py            rewrite the blocks
@@ -47,6 +48,14 @@ def cpp_block(consts):
     return '\n'.join(lines)
 
 
+def swift_block(consts):
+    lines = [f'// {BEGIN} {NOTE}', 'enum KuroRig {']
+    for k, v in consts:
+        lines.append(f'    static let {k}: CGFloat = {num(v)}')
+    lines += ['}', f'// {END}']
+    return '\n'.join(lines)
+
+
 BLOCK_RE = re.compile(r'[ \t]*// ' + re.escape(BEGIN) + r'.*?// ' + re.escape(END), re.S)
 
 
@@ -61,8 +70,17 @@ def cpp_insert(text, block):
     raise SystemExit('shared/Rig.hpp has no generated block; restore it from git')
 
 
+def append_end(text, block):
+    return text.rstrip('\n') + '\n\n' + block + '\n'
+
+
 def targets():
-    return [(ROOT / 'shared/Rig.hpp', cpp_block, cpp_insert)]
+    # homepage/ JS target dropped with the fork; shared/Rig.hpp + the macOS Swift
+    # block are the two live ports.
+    return [
+        (ROOT / 'shared/Rig.hpp', cpp_block, cpp_insert),
+        (ROOT / 'macos/Sources/CatPhysics.swift', swift_block, append_end),
+    ]
 
 
 def main():
