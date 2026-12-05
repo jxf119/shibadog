@@ -46,11 +46,11 @@ Ubuntu 22.04 及更新系统上装好 `libgtk-3-dev libxi-dev` 后直接 `cd lin
 
 ## 从源码构建（Windows）
 
-在 Windows 上装了 MinGW-w64 后直接编译（产物单个 `ShibaDog.exe`，静态链接、无运行库依赖）：
+在 Windows 上装了 MinGW-w64 后直接编译（产物单个 `ShibaDog.exe`，静态链接、无运行库依赖；`-mwindows` 让它是 GUI 程序，双击不闪黑框）：
 
 ```bash
 windres windows/resource.rc -o resource.o
-g++ -std=c++17 -O2 -municode -DUNICODE -D_UNICODE -D_WIN32_WINNT=0x0601 -DWINVER=0x0601 \
+g++ -std=c++17 -O2 -mwindows -municode -DUNICODE -D_UNICODE -D_WIN32_WINNT=0x0601 -DWINVER=0x0601 \
   -static windows/src/main.cpp resource.o -o ShibaDog.exe \
   -luser32 -lgdi32 -lgdiplus -lshell32 -ladvapi32 -lwtsapi32 -lole32
 ```
