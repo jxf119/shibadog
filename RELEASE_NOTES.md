@@ -10,6 +10,7 @@ ShibaDog 是一只陪你打字的柴犬桌宠：全键无冲跟手敲键盘、2.
 |---|---|
 | Linux（统信 UOS / 银河麒麟 / Ubuntu / DeepIn） | 已支持 1.0.0 |
 | Windows 10 / 11 x64 | 已支持 1.0.0 |
+| Windows 7 SP1 x64 | 专用版 `ShibaDog-Win7-x64.exe`（测试，不再更新） |
 | macOS universal（Apple Silicon + Intel） | 已支持 1.0.0 |
 
 ## Wayland 会话说明
@@ -44,7 +45,11 @@ ShibaDog 是一只陪你打字的柴犬桌宠：全键无冲跟手敲键盘、2.
 
 **Windows**
 
-- 单文件 `ShibaDog.exe`，无运行库依赖（静态链接）。
+- 单文件 `ShibaDog.exe`，无运行库依赖（静态链接），要求 Windows 10 / 11 x64。
+- **Windows 7 SP1 x64 请用专用版 `ShibaDog-Win7-x64.exe`**（单文件，静态 CRT，不需要
+  KB2999226 / UCRT；设置窗口版本号显示 `v1.0.0-win7`）——原版 `ShibaDog.exe` 在 Win7 上
+  起不来。专用版目前只放在 GitHub Actions 产物 `ShibaDog-Win7-x64`（登录后可下载），未附到
+  Release。专用版只支持 SP1 x64、不出 32 位，不再随主版更新；未签名，可能被杀毒软件误报。
 - 机器上还装着旧版 1.5.4 时：启动 1.0.0 会判定自己更旧而只唤出旧实例。先从托盘退出
   旧版，或运行 `ShibaDog.exe --takeover` 强制接管。
 

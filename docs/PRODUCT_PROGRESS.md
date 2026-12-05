@@ -3,7 +3,7 @@
 > **所有 AI Agent 与开发者在修改代码、回退提交或发版前，必须先完整阅读本文档！**  
 > 每次完成功能改动、Bug 修复或版本发布后，必须同步更新本文档对应条目。
 
-最后更新：2026-11-30（macOS 端移植完成，`macos/` 已在 main，CI 三端待命）
+最后更新：2026-12-05（Windows 双发行 Phase A：Win7 SP1 x64 专用版，依赖层证据已出、真机未验）
 ShibaDog：2026-11-28 起为独立仓库（基于 KuroCat `v1.5.4`），当前版本 `v1.0.0`（未发布），见第〇节。
 
 ---
@@ -21,6 +21,7 @@ ShibaDog：2026-11-28 起为独立仓库（基于 KuroCat `v1.5.4`），当前�
 - 回归测试：`scripts/check-shiba-linux.sh`（76 帧金样哈希）。上游的 80 个猫渲染文件与干净 HEAD 逐字节一致（2026-11-28 实测，Ubuntu 26.04 宿主机 + Debian 10 容器）。
 - 独立仓库（2026-11-28）：历史重建为「一次导入提交 + ShibaDog 提交」；`main` 移出 KuroCat 官网 / 工坊 / 演示图 / MCP 与未移植的 Windows / macOS 代码；`linux/`、`shared/` 清理前后逐字节一致。
 - CI 三端待命（2026-11-30）：`build.yml` 在打 `v*` 标签时构建 Linux amd64 / arm64 发布包；`windows.yml` 与 `macos.yml` 各只挂 `workflow_dispatch` 手动触发、只出 38 张渲染帧且不发版（从未运行）；macOS job 在 `macos-14` 上用 runner 自带 Xcode CLT 跑 `macos/build.sh` 与 `check-shiba-macos.sh`，跨机器金样比对暂非阻断（首次真跑通过后再升级门禁）。
+- Windows 双发行 Phase A（2026-12-05）：原版 `ShibaDog.exe`（Windows 10 / 11 x64）的构建参数不变，只单独补了 `-mwindows`（GUI 子系统，修双击闪黑框；站长同意，单独一个提交便于回退）。新增 **Win7 SP1 x64 专用版** `ShibaDog-Win7-x64.exe`：`windows/src/main.cpp` 加编译开关 `SHIBADOG_TARGET_WIN7`（Win8+ 的 `ChangeWindowMessageFilterEx` 改为按名字解析，回落到 Win7 的 `ChangeWindowMessageFilter`；设置窗口版本号显示 `v1.0.0-win7`，`APP_VERSION` 保持纯数字）；`windows\build.bat win7`（MSVC `/MT` 静态 CRT）；CI job `build-windows-win7`（`v*` 标签与手动触发，产物 `ShibaDog-Win7-x64`）。job 内 dumpbin 断言不过即失败、不上传。**这只是依赖层证明，Win7 真机未验**；官网双下载入口是 Phase B，未做。
 
 **待办**
 
@@ -33,6 +34,9 @@ ShibaDog：2026-11-28 起为独立仓库（基于 KuroCat `v1.5.4`），当前�
 | **P1** | 伸懒腰、舔爪 两个行为 | 上游没有；需在物理层加状态并在三端渲染 |
 | **P1** | 柴犬造型下 `updateTailHover` 仍按猫尾巴曲线判定悬停 | 悬停位置与可见的卷尾不一致 |
 | **P1** | 柴犬脸没有 💢 生气符号和眩晕螺旋眼 | 猫脸有，柴犬脸暂无 |
+| **P1** | Win7 专用版真机验证 | `ShibaDog-Win7-x64.exe` 目前只有依赖层证据（CI dumpbin + 本机 `objdump -p`：只导入 8 个 Win7 自带 DLL、无 UCRT、无 Win8+ 入口点、GUI 子系统）。MSVC 静态 CRT 在干净 Win7 SP1 x64 上能否启动、DPI 与托盘表现如何，均未经真机证实，须站长验收；通过前不进 GitHub Release 资产 |
+| **P1** | 官网双下载入口（Phase B） | 未开始：下载目录按平台分子目录并新增 Win7 专用版条目（标注「Win7 专用（测试）」），发布校验脚本补链接；Win7 包是否进 GitHub Release 资产待站长裁决 |
+| **P2** | `versionToNumber` 把 `1.0.0-win7` 读成 `1.0.7` | 该函数只取数字位、忽略非数字，带后缀的版本号会被误判。Win7 专用版因此只改显示标签（`APP_VERSION_LABEL`）、`APP_VERSION` 不动。缺陷本身本次只记录不修 |
 | **P2** | ✅ 已完成（2026-11-28）：仓库内 KuroCat 网站与工坊文件 | `homepage/`、`mcp/`、`assets/`、`docs/screenshots/` 等已删除；四款猫皮肤模板和示例皮肤移到 `tests/skin-format/fixtures/` 作测试夹具；删掉的文件都可在参考分支 `kurocat-v1.5.4` 找回 |
 | **P2** | 应用内更新 | 现在跳转 GitHub Releases；国内直链与自动更新待官网落地页上线后再做 |
 

@@ -24,6 +24,7 @@ ShibaDog 是 KuroCat（MIT）的柴犬版 fork，纯本地桌宠：**不得联�
 ```bash
 cd linux && ./build.sh        # g++ + pkg-config gtk+-3.0 cairo x11 xi；产物 linux/shibadog（已 gitignore）
 cd windows && build.bat       # 仅 Windows 真机：MSVC 优先，否则 MinGW
+cd windows && build.bat win7  # Win7 SP1 x64 专用版（仅 Windows 真机）：MSVC /MT 静态 CRT 优先，产物 ShibaDog-Win7-x64.exe
 ```
 
 **Windows 端在本机的唯一编译方式**（本机是 Linux；系统里没有 `x86_64-w64-mingw32-g++`，只有无 root 解包的 12 个 deb 封成两个 shim）：
@@ -40,6 +41,7 @@ W=/tmp/opencode/w; mkdir -p "$W"
 - `windres` 必须带 `-D_WIN32`（`resource.rc` 里有 `#ifdef`）；`resource.rc` 里的 `1 24 "app.manifest"` 是 DPI 感知清单的载体，删了就丢清单。
 - 编译行**不能加回 `-lwinhttp`**：加得回来只说明有人把更新器/联网代码带回来了。
 - 本机无 Windows、不用 Wine（用户决策 D-14）：exe 只能编译 + `strings` 检查，**运行行为一律由用户在真机验收**，不要声称已在 Windows 上验证过。
+- **Win7 专用版**靠 `windows/src/main.cpp` 的编译开关 `SHIBADOG_TARGET_WIN7`，只在 Win7 构建里定义。Win8+ 的 API 在该开关下必须按名字 `GetProcAddress` 解析（见 `allowMessageFilterCompat`），不能变成硬导入；动了 `windows/src/` 就手动触发 CI 的 `build-windows-win7`，看 job 内 dumpbin 断言是否仍过。Win10+ 原版不带这个开关，编译结果不得因 Win7 改动而变化。**dumpbin / objdump 只是依赖层证明，Win7 真机行为仍由用户验收。**
 
 **多端共用代码**：`shared/`（`SkinSpec.hpp`、`Rig.hpp`、`CoatPatterns.hpp`、`BeagleAtlas.hpp`、`KeyboardSkinSpec.hpp`）是两个端口共同的事实源，**不要按端口分叉**；Windows 端直接吃当前 `main` 的 `shared/`。
 
