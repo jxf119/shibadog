@@ -1,0 +1,2 @@
+# build.bat dispatches with goto/call labels, which cmd.exe mis-reads in LF-only files.
+*.bat text eol=crlf
