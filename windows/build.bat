@@ -16,9 +16,10 @@ exit /b 1
 :win7_msvc
 rc /nologo /fo resource.res resource.rc
 if errorlevel 1 exit /b 1
+rem resource.rc already embeds app.manifest (RT_MANIFEST id 1); handing it to the linker again fails with CVT1100.
 cl /nologo /std:c++17 /O2 /MT /EHsc /utf-8 /DUNICODE /D_UNICODE /D_WIN32_WINNT=0x0601 /DWINVER=0x0601 /DSHIBADOG_TARGET_WIN7 ^
    /W3 src\main.cpp resource.res /Fe:ShibaDog-Win7-x64.exe ^
-   /link /SUBSYSTEM:WINDOWS,6.01 /MANIFEST:EMBED /MANIFESTINPUT:app.manifest ^
+   /link /SUBSYSTEM:WINDOWS,6.01 ^
    user32.lib gdi32.lib gdiplus.lib shell32.lib advapi32.lib wtsapi32.lib ole32.lib
 if errorlevel 1 exit /b 1
 del /q main.obj resource.res 2>nul
