@@ -114,6 +114,132 @@ jobs:
           name: ShibaDog-Windows-x64
           path: ShibaDog.exe
 
+  # Win7 SP1 x64 专用版：只在 tag（`v*`）与手动触发时编译。原版 build-windows 的产物依赖 UCRT
+  # （api-ms-win-crt-*.dll / ucrtbase.dll）且静态导入 Win8+ 的 ChangeWindowMessageFilterEx，在没装
+  # KB2999226 的 Win7 SP1 上起不来。这里走 windows\build.bat win7（MSVC /MT 静态 CRT +
+  # SHIBADOG_TARGET_WIN7），用 dumpbin 出具依赖证据；任一断言不过，job 失败、不上传产物。
+  # 这只是依赖层证明：Win7 真机能否启动仍须人工验收。
+  build-windows-win7:
+    runs-on: windows-latest
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Locate Visual Studio (vswhere)
+        shell: pwsh
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (-not $vs) { throw "vswhere found no Visual Studio with x64 C++ tools" }
+          "VS_PATH=$vs" >> $env:GITHUB_ENV
+
+      - name: Build ShibaDog-Win7-x64.exe and capture dumpbin evidence
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory evidence | Out-Null
+          # One cmd script so the vcvarsall environment (cl, rc, dumpbin) is live on every line.
+          Set-Content -Encoding ascii -Path evidence\build.cmd -Value (@'
+          @echo off
+          call "%VS_PATH%\VC\Auxiliary\Build\vcvarsall.bat" x64 >nul
+          if errorlevel 1 exit /b 10
+          cl 2>&1 | findstr /i "Compiler Version"
+          call windows\build.bat win7
+          if errorlevel 1 exit /b 11
+          if not exist windows\ShibaDog-Win7-x64.exe exit /b 12
+          dumpbin /nologo /dependents windows\ShibaDog-Win7-x64.exe > evidence\dependents.txt
+          if errorlevel 1 exit /b 13
+          dumpbin /nologo /imports windows\ShibaDog-Win7-x64.exe > evidence\imports.txt
+          if errorlevel 1 exit /b 14
+          dumpbin /nologo /headers windows\ShibaDog-Win7-x64.exe > evidence\headers.txt
+          if errorlevel 1 exit /b 15
+          exit /b 0
+          '@ -replace "`r?`n", "`r`n")
+          cmd /c evidence\build.cmd
+          if ($LASTEXITCODE -ne 0) { throw "build.cmd failed with exit code $LASTEXITCODE" }
+
+      - name: Print raw dumpbin evidence and verify Win7 SP1 x64 compatibility
+        shell: pwsh
+        run: |
+          $dependents = Get-Content evidence\dependents.txt -Raw
+          $imports = Get-Content evidence\imports.txt -Raw
+          $headers = Get-Content evidence\headers.txt -Raw
+          '===== dumpbin /dependents ====='; $dependents
+          '===== dumpbin /headers ====='; $headers
+          '===== dumpbin /imports ====='; $imports
+
+          $fail = [System.Collections.Generic.List[string]]::new()
+          $dllLine = '(?m)^[ \t]*([A-Za-z0-9_.\-]+\.dll)[ \t]*\r?$'
+
+          # 1. Only DLLs that ship with Win7 SP1 x64: no ucrtbase.dll, no api-ms-win-crt-*.
+          $allowed = 'KERNEL32.dll', 'USER32.dll', 'GDI32.dll', 'gdiplus.dll', 'SHELL32.dll',
+              'ADVAPI32.dll', 'WTSAPI32.dll', 'ole32.dll', 'msvcrt.dll'
+          $dlls = [regex]::Matches($dependents, $dllLine) | ForEach-Object { $_.Groups[1].Value }
+          if (-not $dlls) { $fail.Add('check 1: no DLL parsed from dumpbin /dependents') }
+          foreach ($dll in $dlls) {
+            if ($allowed -notcontains $dll) { $fail.Add("check 1: $dll is not a Win7 SP1 inbox DLL") }
+          }
+
+          # 2. No Win8+ entry point anywhere in the import table.
+          $win8plus = 'ChangeWindowMessageFilterEx',
+              'GetDpiForWindow', 'GetDpiForSystem', 'GetDpiForMonitor', 'GetSystemDpiForProcess',
+              'AdjustWindowRectExForDpi', 'GetSystemMetricsForDpi', 'SystemParametersInfoForDpi',
+              'EnableNonClientDpiScaling', 'EnablePerMonitorDialogScaling', 'SetDialogDpiChangeBehavior',
+              'GetDialogDpiChangeBehavior', 'SetProcessDpiAwareness', 'SetProcessDpiAwarenessContext',
+              'SetThreadDpiAwarenessContext', 'GetWindowDpiAwarenessContext', 'AreDpiAwarenessContextsEqual',
+              'GetAwarenessFromDpiAwarenessContext', 'GetDpiAwarenessContextForProcess',
+              'SetThreadDescription', 'GetThreadDescription', 'SetThreadInformation', 'GetThreadInformation',
+              'SetProcessInformation', 'GetProcessInformation', 'SetProcessMitigationPolicy',
+              'GetProcessMitigationPolicy', 'GetSystemTimePreciseAsFileTime', 'GetSystemTimeAdjustmentPrecise',
+              'CreateFile2', 'CopyFile2', 'GetOverlappedResultEx', 'GetTempPath2W',
+              'WaitOnAddress', 'WakeByAddressSingle', 'WakeByAddressAll', 'WaitForAlertByThreadId',
+              'InitializeSynchronizationBarrier', 'EnterSynchronizationBarrier', 'DeleteSynchronizationBarrier',
+              'GetCurrentPackageId', 'GetCurrentPackageFullName', 'GetCurrentPackagePath', 'LoadPackagedLibrary',
+              'SetDefaultDllDirectories', 'AddDllDirectory', 'RemoveDllDirectory',
+              'PrefetchVirtualMemory', 'DiscardVirtualMemory', 'VirtualAlloc2', 'VirtualAllocFromApp',
+              'VirtualProtectFromApp', 'AddSecureMemoryCacheHint', 'GetCurrentThreadStackLimits',
+              'PssCaptureSnapshot', 'IsWow64Process2', 'CompareObjectHandles', 'GetSystemCpuSetInformation',
+              'SetThreadSelectedCpuSets', 'SetProcessDefaultCpuSets', 'GetNumaNodeProcessorMask2',
+              'QueryInterruptTime', 'QueryInterruptTimePrecise', 'QueryUnbiasedInterruptTimePrecise',
+              'EnableMouseInPointer', 'IsMouseInPointerEnabled', 'GetPointerInfo', 'GetPointerTouchInfo',
+              'SkipPointerFrameMessages', 'RegisterPointerInputTarget',
+              'PathCch\w+', 'DCompositionCreate\w+', 'RoInitialize', 'RoUninitialize', 'RoActivateInstance',
+              'RoGetActivationFactory', 'WindowsCreateString\w*'
+          foreach ($name in $win8plus) {
+            $pattern = '(?<![A-Za-z0-9_?$@]){0}(?![A-Za-z0-9_?$@])' -f $name
+            if ([regex]::IsMatch($imports, $pattern)) { $fail.Add("check 2: imports Win8+ entry point $name") }
+          }
+
+          # 3. x64 image, Windows GUI subsystem, OS and subsystem version <= 6.1.
+          if ($headers -notmatch '8664 machine \(x64\)') { $fail.Add('check 3: not an x64 image') }
+          if ($headers -notmatch 'subsystem\s+\(Windows GUI\)') { $fail.Add('check 3: subsystem is not Windows GUI') }
+          foreach ($kind in 'operating system version', 'subsystem version') {
+            $m = [regex]::Match($headers, "(?m)^[ \t]*([\d.,]+)[ \t]+${kind}[ \t]*\r?$")
+            if (-not $m.Success) { $fail.Add("check 3: '$kind' line not found in dumpbin /headers"); continue }
+            if ([version]($m.Groups[1].Value -replace ',', '.') -gt [version]'6.01') {
+              $fail.Add("check 3: $kind $($m.Groups[1].Value) is above 6.1")
+            }
+          }
+
+          if ($fail.Count) {
+            $fail | ForEach-Object { Write-Host "::error::$_" }
+            exit 1
+          }
+          Write-Host "PASS: imports only Win7 SP1 inbox DLLs ($($dlls -join ', ')), no Win8+ entry points, x64 GUI subsystem, OS/subsystem version <= 6.1"
+
+      - name: Size and SHA256
+        shell: pwsh
+        run: |
+          $exe = Get-Item windows\ShibaDog-Win7-x64.exe
+          "size: $($exe.Length) bytes"
+          "sha256: $((Get-FileHash $exe.FullName -Algorithm SHA256).Hash.ToLowerInvariant())"
+
+      - name: Upload Win7 artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ShibaDog-Win7-x64
+          path: windows/ShibaDog-Win7-x64.exe
+
   # macOS 发布包：只在 tag（`v*`）时构建。用 macos-14（arm64，钉死不跟 macos-latest）上
   # runner 自带的 Xcode CLT 跑 macos/build.sh 出 universal 的 ShibaDog.app（ad-hoc 签名），
   # 再打成 zip（-X 不存扩展属性，避免 XAttrs 进包）。
