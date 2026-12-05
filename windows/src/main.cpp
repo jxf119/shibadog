@@ -51,6 +51,13 @@ using std::max;
 namespace {
 
 constexpr const wchar_t* APP_VERSION = L"1.0.0";
+#ifdef SHIBADOG_TARGET_WIN7
+// Shown in the version pill only. APP_VERSION must stay purely numeric: versionToNumber() feeds it
+// to the single-instance takeover comparison, where "1.0.0-win7" would parse as 1.0.7.
+constexpr const wchar_t* APP_VERSION_LABEL = L"1.0.0-win7";
+#else
+constexpr const wchar_t* APP_VERSION_LABEL = APP_VERSION;
+#endif
 constexpr const wchar_t* VERSION_PROP = L"ShibaDogVersion"; // set on the tray owner window so newer builds can take over older ones
 
 // The three cat-era eye colours (neon chartreuse, Siamese ice blue, golden hazel) are no longer
@@ -1129,11 +1136,29 @@ const KeyboardSkinSpec& activeKeyboardSkin(const AppState& app) {
     return builtInKeyboardSkin(app.settings.keyboardTheme);
 }
 
+#ifdef SHIBADOG_TARGET_WIN7
+// Win7's user32 has only the process-wide ChangeWindowMessageFilter; ChangeWindowMessageFilterEx
+// (per-window, Win8+) is resolved by name so a hard import cannot make Win7 refuse to load us.
+BOOL allowMessageFilterCompat(HWND hwnd, UINT msg) {
+    using ExFn = BOOL (WINAPI*)(HWND, UINT, DWORD, void*);
+    using LegacyFn = BOOL (WINAPI*)(UINT, DWORD);
+    HMODULE user32 = GetModuleHandleW(L"user32.dll");
+    auto ex = user32 ? reinterpret_cast<ExFn>((void*)GetProcAddress(user32, "ChangeWindowMessageFilterEx")) : nullptr;
+    if (ex) return ex(hwnd, msg, MSGFLT_ALLOW, nullptr);
+    auto legacy = user32 ? reinterpret_cast<LegacyFn>((void*)GetProcAddress(user32, "ChangeWindowMessageFilter")) : nullptr;
+    return legacy ? legacy(msg, MSGFLT_ALLOW) : FALSE;
+}
+#else
+BOOL allowMessageFilterCompat(HWND hwnd, UINT msg) {
+    return ChangeWindowMessageFilterEx(hwnd, msg, MSGFLT_ALLOW, nullptr);
+}
+#endif
+
 void allowDropsWhenElevated(HWND hwnd) {
     // An elevated ShibaDog would otherwise never see files dragged from the (non-elevated) Explorer.
-    ChangeWindowMessageFilterEx(hwnd, WM_DROPFILES, MSGFLT_ALLOW, nullptr);
-    ChangeWindowMessageFilterEx(hwnd, WM_COPYDATA, MSGFLT_ALLOW, nullptr);
-    ChangeWindowMessageFilterEx(hwnd, 0x0049 /* WM_COPYGLOBALDATA */, MSGFLT_ALLOW, nullptr);
+    allowMessageFilterCompat(hwnd, WM_DROPFILES);
+    allowMessageFilterCompat(hwnd, WM_COPYDATA);
+    allowMessageFilterCompat(hwnd, 0x0049 /* WM_COPYGLOBALDATA */);
 }
 
 void setDressingStatus(AppState& app, const std::wstring& text, int kind) {
@@ -2268,6 +2293,15 @@ LRESULT CALLBACK settingsWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPar
                 // 1. Subtle version pill (top-right, no logo)
                 {
                     float pw = px(54), ph = px(20);
+#ifdef SHIBADOG_TARGET_WIN7
+                    // "v1.0.0-win7" does not fit the stock 54px pill; size the pill to the label.
+                    std::wstring verLabel = std::wstring(L"v") + APP_VERSION_LABEL;
+                    HGDIOBJ probeF = app->settingsSubFont ? SelectObject(hdc, app->settingsSubFont) : nullptr;
+                    SIZE verExt = {};
+                    GetTextExtentPoint32W(hdc, verLabel.c_str(), (int)verLabel.size(), &verExt);
+                    if (probeF) SelectObject(hdc, probeF);
+                    pw = px(16) + (float)verExt.cx;
+#endif
                     float rx = cw - px(20) - pw, ry = px(14);
                     Gdiplus::GraphicsPath p;
                     addGdipRoundedRect(p, rx, ry, pw, ph, px(6));
@@ -2277,7 +2311,7 @@ LRESULT CALLBACK settingsWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPar
                     SetBkMode(hdc, TRANSPARENT);
                     SetTextColor(hdc, dk ? RGB(152, 152, 159) : RGB(110, 110, 115));
                     HGDIOBJ oldF = app->settingsSubFont ? SelectObject(hdc, app->settingsSubFont) : nullptr;
-                    std::wstring verTxt = std::wstring(L"v") + APP_VERSION;
+                    std::wstring verTxt = std::wstring(L"v") + APP_VERSION_LABEL;
                     DrawTextW(hdc, verTxt.c_str(), -1, &trc, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
                     if (oldF) SelectObject(hdc, oldF);
                 }
@@ -4158,8 +4192,8 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
         // When elevated, UIPI would drop messages from the (non-elevated) taskbar and from a
         // re-launched ShibaDog. Explicitly allow the few messages we rely on.
         const UINT allowed[] = { WM_TRAYICON, WM_WAKE_EXISTING, WM_REQUEST_QUIT };
-        for (UINT m : allowed) ChangeWindowMessageFilterEx(app.menuOwnerHwnd, m, MSGFLT_ALLOW, nullptr);
-        if (g_msgTaskbarCreated) ChangeWindowMessageFilterEx(app.menuOwnerHwnd, g_msgTaskbarCreated, MSGFLT_ALLOW, nullptr);
+        for (UINT m : allowed) allowMessageFilterCompat(app.menuOwnerHwnd, m);
+        if (g_msgTaskbarCreated) allowMessageFilterCompat(app.menuOwnerHwnd, g_msgTaskbarCreated);
     }
 
     int initW = (int)std::round(CatPhysics::CanvasWidth * app.settings.scale);
