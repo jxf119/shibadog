@@ -18,6 +18,7 @@ ShibaDog 是 [KuroCat](https://github.com/chanke17/KuroCat)（MIT）的柴犬版
 |---|---|
 | Linux / 统信 UOS / 银河麒麟 | 已支持 1.0.0 |
 | Windows 10 / 11 x64 | 已支持 1.0.0 |
+| Windows 7 SP1 x64 | 专用版 `ShibaDog-Win7-x64.exe`（测试，不再更新） |
 | macOS universal（Apple Silicon + Intel） | 已支持 1.0.0 |
 
 三端代码都在 `main` 上（`linux/`、`windows/`、`macos/`），上游完整历史与 KuroCat 原版保留在参考分支 [`kurocat-v1.5.4`](https://github.com/jxf119/shibadog/tree/kurocat-v1.5.4)。Windows 与 macOS 两端的真机验收与金样基线情况见 [`RELEASE_NOTES.md`](RELEASE_NOTES.md)。
@@ -25,6 +26,8 @@ ShibaDog 是 [KuroCat](https://github.com/chanke17/KuroCat)（MIT）的柴犬版
 ## 下载
 
 发布后安装包放在 [GitHub Releases v1.0.0](https://github.com/jxf119/shibadog/releases/tag/v1.0.0)：Linux amd64 / arm64 的 `.deb` 与 `.tar.gz`、Windows x64 的 `ShibaDog.exe`、macOS universal 的 `ShibaDog.app.zip`。
+
+Windows 有两个包：`ShibaDog.exe` 要求 Windows 10 / 11 x64；Windows 7 SP1 x64 请用专用版 `ShibaDog-Win7-x64.exe`（CI 产物 `ShibaDog-Win7-x64`，不需要 KB2999226 / UCRT）。专用版只支持 SP1 x64、不出 32 位，不再随主版更新；未签名，可能被杀毒软件误报。
 
 ## 从源码构建（Linux）
 
@@ -46,14 +49,16 @@ Ubuntu 22.04 及更新系统上装好 `libgtk-3-dev libxi-dev` 后直接 `cd lin
 
 ## 从源码构建（Windows）
 
-在 Windows 上装了 MinGW-w64 后直接编译（产物单个 `ShibaDog.exe`，静态链接、无运行库依赖）：
+在 Windows 上装了 MinGW-w64 后直接编译（产物单个 `ShibaDog.exe`，静态链接、无运行库依赖；`-mwindows` 让它是 GUI 程序，双击不闪黑框）：
 
 ```bash
 windres windows/resource.rc -o resource.o
-g++ -std=c++17 -O2 -municode -DUNICODE -D_UNICODE -D_WIN32_WINNT=0x0601 -DWINVER=0x0601 \
+g++ -std=c++17 -O2 -mwindows -municode -DUNICODE -D_UNICODE -D_WIN32_WINNT=0x0601 -DWINVER=0x0601 \
   -static windows/src/main.cpp resource.o -o ShibaDog.exe \
   -luser32 -lgdi32 -lgdiplus -lshell32 -ladvapi32 -lwtsapi32 -lole32
 ```
+
+Win7 SP1 x64 专用版：在「x64 Native Tools Command Prompt for VS」里运行 `windows\build.bat win7`（MSVC `/MT` 静态 CRT，产物 `ShibaDog-Win7-x64.exe`，设置窗口版本号显示 `v1.0.0-win7`）。
 
 完整命令与交叉编译口径见 [`AGENTS.md`](AGENTS.md)。
 
